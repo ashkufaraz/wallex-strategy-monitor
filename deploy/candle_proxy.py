@@ -149,8 +149,9 @@ try {
 } catch(Throwable $e){
     $pipes=[];$p=proc_open([$staging.'/xray','version'],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     $version=is_resource($p)?substr(stream_get_contents($pipes[1]),0,120):'not started';
+    $runtime=is_resource($p)?substr(stream_get_contents($pipes[2]),0,3000):'';
     if(is_resource($p)){fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($p);}else{$exit=-1;}
-    http_response_code(502);echo json_encode(['ok'=>false,'error'=>$e->getMessage(),'xray_version'=>$version,'exit'=>$exit]);
+    http_response_code(502);echo json_encode(['ok'=>false,'error'=>$e->getMessage(),'xray_version'=>$version,'xray_runtime_error'=>$runtime,'exit'=>$exit]);
 }
 """).encode()
         put(marker, payload, '644')
@@ -168,7 +169,7 @@ try {
                 if attempt == 0 and isinstance(error, urllib.error.HTTPError):
                     try:
                         detail = json.loads(error.read())
-                        print('Host check:', {k: detail.get(k) for k in ['error', 'xray_version', 'exit']}, flush=True)
+                        print('Host check:', {k: detail.get(k) for k in ['error', 'xray_version', 'xray_runtime_error', 'exit']}, flush=True)
                     except ValueError:
                         print('Host check returned non-JSON HTTP', error.code, flush=True)
                 print('Testing next subscription nodes on host:', attempt + 1, flush=True)
