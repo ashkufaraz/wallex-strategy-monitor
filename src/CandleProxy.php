@@ -10,6 +10,22 @@ final class CandleProxy
     private static ?int $selected = null;
     private static bool $registered = false;
 
+    private static function checkRuntime(string $directory): void
+    {
+        if (!function_exists('proc_open')) {
+            throw new RuntimeException('اجرای پردازش Xray در PHP هاست غیرفعال است (proc_open).');
+        }
+        if (!is_executable($directory . '/xray')) {
+            throw new RuntimeException('فایل Xray روی هاست موجود نیست یا مجوز اجرا ندارد.');
+        }
+        if (!extension_loaded('curl')) {
+            throw new RuntimeException('افزونه cURL روی هاست فعال نیست.');
+        }
+        if (!is_writable($directory)) {
+            throw new RuntimeException('پوشه تنظیمات Xray روی هاست قابل نوشتن نیست.');
+        }
+    }
+
     public static function stop(): void
     {
         if (is_resource(self::$process)) { proc_terminate(self::$process); proc_close(self::$process); }
@@ -72,6 +88,8 @@ final class CandleProxy
         if (!is_array($nodes) || !$nodes || count($nodes) > 200) {
             throw new RuntimeException('کانفیگ فعال پروکسی روی هاست موجود نیست.');
         }
+        // Host-wide failures cannot be resolved by rotating subscription nodes.
+        self::checkRuntime($directory);
         if (!self::$registered) { register_shutdown_function([self::class, 'stop']); self::$registered = true; }
         $statePath = dirname(__DIR__) . '/data/' . ($testDirectory === null ? 'candle-proxy-state' : basename($directory)) . '.json';
         $state = json_decode((string)@file_get_contents($statePath), true);
@@ -79,8 +97,11 @@ final class CandleProxy
         $first = self::$selected ?? (max(0, (int)($state['index'] ?? 0)) % count($nodes));
         $last = ['body' => false, 'status' => 0, 'errno' => 0];
         $deadline = microtime(true) + max(1, $seconds);
+        $failures = [];
+        $attempted = 0;
         for ($attempt = 0; $attempt < min(6, count($nodes)); $attempt++) {
             if (microtime(true) >= $deadline) { break; }
+            $attempted++;
             $index = ($first + $attempt) % count($nodes);
             try {
                 $proxy = self::$proxy !== null && self::$selected === $index ? self::$proxy : self::start($nodes[$index], $directory);
@@ -89,7 +110,8 @@ final class CandleProxy
                 $headers = [];
                 $remaining = max(1, (int)ceil($deadline - microtime(true)));
                 curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_PROXY => $proxy,
-                    CURLOPT_CONNECTTIMEOUT => min(5, $remaining), CURLOPT_TIMEOUT => min(7, $remaining), CURLOPT_FOLLOWLOCATION => false,
+                    CURLOPT_NOPROXY => '',
+                    CURLOPT_CONNECTTIMEOUT => min(8, $remaining), CURLOPT_TIMEOUT => min(12, $remaining), CURLOPT_FOLLOWLOCATION => false,
                     CURLOPT_HEADERFUNCTION => static function($ch,$line)use(&$headers){if(str_contains($line,':')){[$k,$v]=explode(':',$line,2);$headers[strtolower(trim($k))]=trim($v);}return strlen($line);},
                     CURLOPT_ENCODING => '', CURLOPT_HTTPHEADER => ['Accept: application/json'],
                     CURLOPT_USERAGENT => 'CandleDownloader-Futures/2.5']);
@@ -100,12 +122,28 @@ final class CandleProxy
                     @chmod($statePath, 0600);
                     return $last;
                 }
-            } catch (RuntimeException $e) { /* Try another subscription node without exposing its credentials. */ }
+                // Never persist curl_error(), response bodies or outbound settings: they can contain secrets.
+                $failures[] = ['node' => $index, 'stage' => 'upstream', 'curl_errno' => $last['errno'], 'http_status' => $last['status']];
+            } catch (RuntimeException $e) {
+                $failures[] = ['node' => $index, 'stage' => 'xray_start'];
+            }
             self::stop();
         }
         self::$selected = null;
         @file_put_contents($statePath, json_encode(['index' => ($first + max(1,$attempt)) % count($nodes), 'checked_at' => time()]), LOCK_EX);
         @chmod($statePath, 0600);
-        throw new RuntimeException('اتصال پروکسی مستقل هاست به بایننس برقرار نشد؛ چند کانفیگ سابسکریپشن آزمایش شد. دوباره تلاش کن.');
+        error_log('CandleProxy failure: ' . json_encode(['attempted' => $attempted, 'failures' => $failures]));
+        $reason = 'اجرای Xray یا آماده‌شدن پورت محلی ناموفق بود';
+        foreach ($failures as $failure) {
+            if ($failure['stage'] !== 'upstream') { continue; }
+            $status = $failure['http_status'];
+            $errno = $failure['curl_errno'];
+            $reason = $status === 451 ? 'بایننس موقعیت خروجی پروکسی را محدود کرده است (HTTP 451)'
+                : ($status > 0 ? 'پاسخ ناموفق بایننس (HTTP ' . $status . ')'
+                : ($errno === 28 ? 'مهلت اتصال از هاست تمام شد (cURL 28)'
+                : (in_array($errno, [60, 77], true) ? 'گواهی TLS یا فایل CA هاست مشکل دارد (cURL ' . $errno . ')'
+                : 'اتصال شبکه یا SOCKS ناموفق بود (cURL ' . $errno . ')')));
+        }
+        throw new RuntimeException('اتصال پروکسی هاست به بایننس برقرار نشد؛ ' . $attempted . ' کانفیگ آزمایش شد. ' . $reason . '.');
     }
 }
