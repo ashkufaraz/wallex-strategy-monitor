@@ -57,7 +57,8 @@ final class CandleProxy
         file_put_contents($file, json_encode($config, JSON_THROW_ON_ERROR));
         $pipes = [];
         self::$process = proc_open([$directory . '/xray', 'run', '-format', 'json', '-c', $file],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $directory);
+            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $directory,
+            array_merge(getenv(), ['GOMAXPROCS' => '2']));
         if (!is_resource(self::$process)) { self::stop(); throw new RuntimeException('اجرای Xray روی هاست ناموفق بود.'); }
         $deadline = microtime(true) + 2;
         do {
