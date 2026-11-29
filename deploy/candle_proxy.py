@@ -148,7 +148,7 @@ if(function_exists('posix_geteuid')&&function_exists('posix_kill')) {
         $exe=preg_replace('/ \\(deleted\\)$/','',@readlink($proc.'/exe')?:'');
         if($exe!==$base.'/xray'&&!preg_match('~^'.preg_quote($base,'~').'/staging-[a-f0-9]{32}/xray$~D',$exe))continue;
         if(!preg_match('/^PPid:\\s+1$/m',@file_get_contents($proc.'/status')?:''))continue;
-        $args=explode("\\0",@file_get_contents($proc.'/cmdline')?:'');
+        $args=explode("\0",@file_get_contents($proc.'/cmdline')?:'');
         $i=array_search('-c',$args,true);$file=$i===false?'':($args[$i+1]??'');
         if(dirname($file)!==dirname($exe)||!preg_match('/^request-[a-zA-Z0-9]+\\.json$/D',basename($file)))continue;
         $mtime=@filemtime($file);
