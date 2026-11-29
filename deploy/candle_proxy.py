@@ -139,19 +139,36 @@ header('Content-Type: application/json');
 define('CANDLE_DOWNLOADER_TEST',true);
 require __DIR__.'/public/candle-downloader.php';
 require_once __DIR__.'/src/CandleProxy.php';
+// Recover only orphaned, stale Xray children belonging to this installation.
+$recovered=0;
+if(function_exists('posix_geteuid')&&function_exists('posix_kill')) {
+    $base=realpath(__DIR__.'/config/candle-proxy');
+    foreach(glob('/proc/[0-9]*',GLOB_ONLYDIR)?:[] as $proc) {
+        if(@fileowner($proc)!==posix_geteuid())continue;
+        $exe=preg_replace('/ \\(deleted\\)$/','',@readlink($proc.'/exe')?:'');
+        if($exe!==$base.'/xray'&&!preg_match('~^'.preg_quote($base,'~').'/staging-[a-f0-9]{32}/xray$~D',$exe))continue;
+        if(!preg_match('/^PPid:\\s+1$/m',@file_get_contents($proc.'/status')?:''))continue;
+        $args=explode("\\0",@file_get_contents($proc.'/cmdline')?:'');
+        $i=array_search('-c',$args,true);$file=$i===false?'':($args[$i+1]??'');
+        if(dirname($file)!==dirname($exe)||!preg_match('/^request-[a-zA-Z0-9]+\\.json$/D',basename($file)))continue;
+        $mtime=@filemtime($file);
+        if($mtime!==false&&$mtime<time()-180&&posix_kill((int)basename($proc),15))$recovered++;
+    }
+    if($recovered)usleep(250000);
+}
 try {
     $u=historyUrl('binance','BTCUSDT','15',time(),$exchanges,$frames);
     $raw=CandleProxy::get($u,$staging);
     if($raw['status']!==200||$raw['body']===false)throw new RuntimeException('upstream');
     $r=normalizeBinanceKlines($raw['body'],'15',time(),$frames);
     $p=json_decode($r['json'],true,512,JSON_THROW_ON_ERROR);
-    echo json_encode(['ok'=>true,'candles'=>count($p['t']),'market_type'=>$r['info']['market_type']]);
+    echo json_encode(['ok'=>true,'candles'=>count($p['t']),'market_type'=>$r['info']['market_type'],'recovered'=>$recovered]);
 } catch(Throwable $e){
     $pipes=[];$p=proc_open([$staging.'/xray','version'],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);
     $version=is_resource($p)?substr(stream_get_contents($pipes[1]),0,120):'not started';
     $runtime=is_resource($p)?substr(stream_get_contents($pipes[2]),0,3000):'';
     if(is_resource($p)){fclose($pipes[1]);fclose($pipes[2]);$exit=proc_close($p);}else{$exit=-1;}
-    http_response_code(502);echo json_encode(['ok'=>false,'error'=>$e->getMessage(),'xray_version'=>$version,'xray_runtime_error'=>$runtime,'exit'=>$exit]);
+    http_response_code(502);echo json_encode(['ok'=>false,'error'=>$e->getMessage(),'xray_version'=>$version,'xray_runtime_error'=>$runtime,'exit'=>$exit,'recovered'=>$recovered]);
 }
 """).encode()
         put(marker, payload, '644')
@@ -163,13 +180,13 @@ try {
                 with opener.open(urllib.request.Request(url, headers={'X-Probe-Token': token}), timeout=65) as response:
                     result = json.load(response)
                 if result.get('ok') is True and result.get('market_type') == 'futures' and result.get('candles', 0) > 0:
-                    print('Host Xray verified:', result['candles'], 'closed Futures candles;', len(nodes), 'private subscription nodes.')
+                    print('Host Xray verified:', result['candles'], 'closed Futures candles;', len(nodes), 'private subscription nodes; recovered:', result.get('recovered', 0))
                     break
             except (OSError, ValueError) as error:
                 if attempt == 0 and isinstance(error, urllib.error.HTTPError):
                     try:
                         detail = json.loads(error.read())
-                        print('Host check:', {k: detail.get(k) for k in ['error', 'xray_version', 'xray_runtime_error', 'exit']}, flush=True)
+                        print('Host check:', {k: detail.get(k) for k in ['error', 'xray_version', 'xray_runtime_error', 'exit', 'recovered']}, flush=True)
                     except ValueError:
                         print('Host check returned non-JSON HTTP', error.code, flush=True)
                 print('Testing next subscription nodes on host:', attempt + 1, flush=True)
