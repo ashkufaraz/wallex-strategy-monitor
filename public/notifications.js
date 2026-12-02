@@ -53,7 +53,7 @@ const panelNotifications = {
       return new Promise(resolve=>{
       let settled=false;
       const finish=ok=>{if(settled)return;settled=true;clearTimeout(timer);resolve(ok);};
-      const timer=setTimeout(()=>{report('????? ????? ?? ???? ???? ????? ???? ??????? ????? ?????? ?? ????? ????.',true);finish(false);},15000);
+      const timer=setTimeout(()=>{report('\u0646\u0645\u0627\u06cc\u0634 \u0627\u0639\u0644\u0627\u0646 \u062a\u0623\u06cc\u06cc\u062f \u0646\u0634\u062f.',true);finish(false);},15000);
       notification.onclick = () => { window.focus(); notification.close(); };
       notification.onshow = () => {if(settled)return;finish(true);received();report('اعلان هشدار توسط مرورگر نمایش داده شد.', false);};
       notification.onerror = () => {if(settled)return;finish(false);report('مرورگر نتوانست اعلان را نمایش دهد. تنظیمات اعلان مرورگر و ویندوز را بررسی کنید.', true);
