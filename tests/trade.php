@@ -29,8 +29,10 @@ checkTrade($saved['trade']['entry']['reference_price']===75000&&$saved['price']=
 checkTrade($saved['trade']['stop_loss']===$sample['trade']['stop_loss']&&$saved['trade']['take_profits']===$sample['trade']['take_profits']&&$saved['action']==='SHORT','full trade snapshot saved');
 $sample['trade']['stop_loss']=76000;
 checkTrade(json_decode(db()->query('SELECT payload FROM alerts WHERE id=1')->fetchColumn(),true)===$saved,'stored history immutable after config changes');
+db()->exec('UPDATE alerts SET created=created-1800');
 recordAlert($market,'v2','price',200,74950);
 $savedMarket=json_decode(db()->query('SELECT payload FROM alerts WHERE id=2')->fetchColumn(),true);
 checkTrade($savedMarket['trade']['entry']['reference_price']===74950,'market entry snapshots observed price');
+db()->exec('UPDATE alerts SET created=created-1800');
 recordAlert($legacy,'v3','price',300,74950);
 checkTrade(!isset(json_decode(db()->query('SELECT payload FROM alerts WHERE id=3')->fetchColumn(),true)['trade']),'legacy alerts remain supported');

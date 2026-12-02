@@ -7,7 +7,7 @@ $s=json_decode(file_get_contents(dirname(__DIR__).'/example-btc-short.json'),tru
 $state=encode(Strategy::fresh($s,100));
 db()->prepare('INSERT INTO strategies VALUES(?,?,?,?)')->execute([$s['id'],'v1',encode($s),$state]);
 setSetting('interval','30');
-for($i=1;$i<=105;$i++)recordAlert($s,'v1','price',$i,75000);
+for($i=1;$i<=105;$i++){db()->exec('UPDATE alerts SET created=created-1800');recordAlert($s,'v1','price',$i,75000);}
 historyCheck((int)db()->query('SELECT COUNT(*) FROM strategy_outcomes')->fetchColumn()===105,'each alert has a tracked outcome before deletion');
 historyCheck(deleteAlertHistory('delete_alert',50)===1,'single alert removed');
 historyCheck((int)db()->query('SELECT COUNT(*) FROM strategy_outcomes WHERE alert_id=50')->fetchColumn()===0,'single deletion removes its outcome atomically');

@@ -46,7 +46,7 @@ expectIndicator(strategyLastSignal(['id'=>$s['id'],'version'=>'v1'])===null,'par
 runCycle($api,1440002);expectIndicator(count($entryOnly())===1,'continuous matching price does not spam partial alerts');
 $s['stages'][0]['transitions'][0]['when']['right']=200;db()->prepare('UPDATE strategies SET config=?')->execute([encode($s)]);runCycle($api,1440003);
 $s['stages'][0]['transitions'][0]['when']['right']=1;db()->prepare('UPDATE strategies SET config=?')->execute([encode($s)]);runCycle($api,1440004);
-expectIndicator(count($entryOnly())===2,'a fresh price match after conditions fail produces a new partial alert');
+expectIndicator(count($entryOnly())===1,'a fresh price match inside 30 minutes is suppressed');
 $reset();$s['indicator_conditions']=$block;$s['indicator_conditions']['conditions'][0]['indicator']='RSI';$s['indicator_conditions']['conditions'][0]['operator']='lt';$s['indicator_conditions']['conditions'][0]['value']=50;$api=new IndicatorMarket();$put($s,1440000);runCycle($api,1440001);
 expectIndicator($count()===0&&$latest()['indicator_snapshot']['conditions'][0]['status']==='FAIL','passing price and failing RSI block alert');
 $reset();$s['indicator_conditions']=$block;$api=new IndicatorMarket();$api->fail=true;$put($s,1440000);runCycle($api,1440001);
