@@ -47,12 +47,18 @@ const panelNotifications = {
       report('ابتدا «فعال‌سازی اعلان مرورگر» را بزنید و اجازه را تأیید کنید.', true);
       return false;
     }
+    if(typeof navigator!=='undefined'&&navigator.serviceWorker)return this.serviceSend(title,body,tag,report,received);
     try {
       const notification = new Notification(title, { body, tag, lang: 'fa', dir: 'rtl', requireInteraction: true });
+      return new Promise(resolve=>{
+      let settled=false;
+      const finish=ok=>{if(settled)return;settled=true;clearTimeout(timer);resolve(ok);};
+      const timer=setTimeout(()=>{report('????? ????? ?? ???? ???? ????? ???? ??????? ????? ?????? ?? ????? ????.',true);finish(false);},15000);
       notification.onclick = () => { window.focus(); notification.close(); };
-      notification.onshow = () => {received();report('اعلان هشدار توسط مرورگر نمایش داده شد.', false);};
-      notification.onerror = () => report('مرورگر نتوانست اعلان را نمایش دهد. تنظیمات اعلان مرورگر و ویندوز را بررسی کنید.', true);
-      return true;
+      notification.onshow = () => {if(settled)return;finish(true);received();report('اعلان هشدار توسط مرورگر نمایش داده شد.', false);};
+      notification.onerror = () => {if(settled)return;finish(false);report('مرورگر نتوانست اعلان را نمایش دهد. تنظیمات اعلان مرورگر و ویندوز را بررسی کنید.', true);
+      };
+      });
     } catch (error) {
       if(typeof navigator!=='undefined'&&navigator.serviceWorker)return this.serviceSend(title,body,tag,report,received);
       report('ساخت اعلان ناموفق بود: ' + error.message, true);
@@ -64,7 +70,7 @@ const panelNotifications = {
       await navigator.serviceWorker.register('notification-sw.js');
       let timer;
       const registration=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Notification service worker activation timed out')),15000);})]).finally(()=>clearTimeout(timer));
-      await registration.showNotification(title,{body,tag,lang:'fa',dir:'rtl',data:{url:registration.scope}});
+      await registration.showNotification(title,{body,tag,lang:'fa',dir:'rtl',requireInteraction:true,data:{url:registration.scope}});
       received();
       report('اعلان به سیستم اعلان دستگاه تحویل داده شد.',false);return true;
     }catch(error){report('ارسال اعلان دستگاه ناموفق بود: '+error.message,true);return false;}

@@ -4,12 +4,12 @@ const assert = require('assert');
 let count = 0;
 function fixture(secure, permission, throws = false, supported = true) {
   const messages = [];
-  function Notification() { if (throws) throw Error('blocked'); count++; }
+  function Notification() { if (throws) throw Error('blocked'); count++; queueMicrotask(()=>this.onshow?.()); }
   Notification.permission = permission;
   Notification.requestPermission = async () => (Notification.permission = 'granted');
   const window = { isSecureContext: secure };
   if (supported) window.Notification = Notification;
-  const context = vm.createContext({ window, Notification });
+  const context = vm.createContext({ window, Notification, setTimeout, clearTimeout });
   vm.runInContext(fs.readFileSync('public/notifications.js', 'utf8') + '\nthis.api = panelNotifications;', context);
   return { api: context.api, report: (...args) => messages.push(args), messages };
 }
@@ -21,7 +21,7 @@ function fixture(secure, permission, throws = false, supported = true) {
   }
   const f = fixture(true,'default');
   await f.api.enable(f.report);
-  assert.strictEqual(f.api.send('test','body','tag',f.report),true);
+  assert.strictEqual(await f.api.send('test','body','tag',f.report),true);
   assert.strictEqual(count,1);
   new Function(fs.readFileSync('public/index.html','utf8').match(/<script>([\s\S]*?)<\/script>/)[1]);
   console.log('Notification checks and browser script syntax passed.');
