@@ -19,3 +19,15 @@ const duplicate={...rows[0],alert_id:10,cohort:'confirmed'};const later={...dupl
 assert(/<summary>[^]*?data-outcome-strategy=[^]*?<\/summary>/.test(element('outcomeRows').innerHTML));assert(element('outcomeRows').innerHTML.includes('\u062c\u0632\u0626\u06cc\u0627\u062a \u0627\u0633\u062a\u0631\u0627\u062a\u0698\u06cc'));
 
 context.exchangeUI.filter='all';ui.render([{...rows[0],can_manage:true}]);assert(element('outcomeRows').innerHTML.includes('data-delete-outcome="1"'));ui.render([{...rows[0],can_manage:false}]);assert(!element('outcomeRows').innerHTML.includes('data-delete-outcome'));
+
+// Display order follows the timestamp shown as the latest outcome check.
+context.exchangeUI.filter='all';
+const older=row(21,'confirmed','WIN'),newer=row(22,'confirmed','LOSS'),pending=row(23,'confirmed',null,'OPEN');
+older.last_check=1000;older.state.targets[0].hit_at=900;
+newer.last_check=3000;newer.state.closed_at=100;
+pending.last_check=2000;
+ui.render([older,pending,newer]);
+const ordered=element('outcomeRows').innerHTML;
+assert(ordered.indexOf('data-outcome="22"')<ordered.indexOf('data-outcome="23"'));
+assert(ordered.indexOf('data-outcome="23"')<ordered.indexOf('data-outcome="21"'));
+console.log('Latest outcome check sorts descending regardless of target hit time or result.');
