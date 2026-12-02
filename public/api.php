@@ -7,6 +7,7 @@ if(!in_array($host,['127.0.0.1:8080','localhost:8080','127.0.0.1:5078','localhos
 session_start(['cookie_httponly'=>true,'cookie_samesite'=>'Strict','use_strict_mode'=>true]);$_SESSION['csrf']??=bin2hex(random_bytes(24));
 restoreAccountSession();
 try {
+ if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['nobitex_trading'])){requireSiteOwner();echo encode(NobitexTrading::view(db(),(int)currentAccount()['id']));exit;}
  if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['market_chart'])){echo encode(MarketData::chart(MarketScope::exchange($_GET['exchange']??'wallex'),(string)($_GET['symbol']??'')));exit;}
  if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['patterns'])){if(isset($_GET['audit'])){echo encode(PatternService::audit());exit;}echo encode(isset($_GET['all_markets'])?PatternService::viewAll():MarketScope::run(['exchange'=>$_GET['exchange']??'binance','symbol'=>$_GET['symbol']??'BTCUSDT'],fn()=>PatternService::view()));exit;}
  if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['scanner'])){echo encode(isset($_GET['all_markets'])?ScannerService::viewAll():MarketScope::run(['exchange'=>$_GET['exchange']??'binance','symbol'=>$_GET['symbol']??'BTCUSDT'],fn()=>ScannerService::view()));exit;}
@@ -40,6 +41,8 @@ try {
  if(!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??'')) {http_response_code(403);throw new RuntimeException('Invalid request token');}
  if((int)($_SERVER['CONTENT_LENGTH']??0)>100000) throw new RuntimeException('Request too large');$input=json_decode(file_get_contents('php://input'),true,64,JSON_THROW_ON_ERROR);$action=$input['action']??'';
  if(in_array($action,['login','register','logout','activate_owner'],true)){echo encode(accountAction($action,$input));exit;}
+ if($action==='nobitex_trading_settings'){requireSiteOwner();echo encode(['ok'=>true,'settings'=>NobitexTrading::save(db(),(int)currentAccount()['id'],$input)]);exit;}
+ if($action==='nobitex_trading_verify'){requireSiteOwner();rateLimit('nobitex_trading_verify',1,30);$q=db()->prepare('SELECT credentials FROM nobitex_trading_settings WHERE user_id=?');$q->execute([(int)currentAccount()['id']]);$cipher=$q->fetchColumn();if(!$cipher)throw new RuntimeException('Save API credentials first');$api=new NobitexPrivateClient(NobitexTrading::open($cipher),null,microtime(true)+18);$balance=NobitexAutoTrader::budget($api);$api->positions('btc');db()->prepare('INSERT INTO nobitex_trading_verified VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint,checked=excluded.checked')->execute([(int)currentAccount()['id'],hash('sha256',$cipher),time()]);echo encode(['ok'=>true,'available_margin_usdt'=>$balance]);exit;}
  if($action==='default_exchange'){requireSiteOwner();$exchange=MarketScope::exchange($input['exchange']??null);setSetting('default_exchange',$exchange);echo encode(['ok'=>true,'default_exchange'=>$exchange]);exit;}
  if(in_array($action,['pattern_settings','pattern_tick','scanner_settings','scanner_tick','scanner_backtest'],true)){
   requireSiteOwner();$scope=MarketScope::validate($input);MarketScope::add($scope);$r=MarketScope::run($scope,function()use($action,$input){
