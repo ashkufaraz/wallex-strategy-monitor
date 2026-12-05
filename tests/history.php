@@ -43,3 +43,11 @@ historyCheck((int)db()->query('SELECT COUNT(*) FROM strategy_outcomes WHERE aler
 archiveAlert($signalId,true);
 historyCheck(deleteAlertHistory('clear_alerts',$lastId)===0&&(int)db()->query('SELECT COUNT(*) FROM strategy_outcomes WHERE alert_id='.$signalId)->fetchColumn()===1,'archiving preserves outcomes during bulk deletion');
 historyCheck(deleteAlertHistory('delete_alert',$signalId)===1&&(int)db()->query('SELECT COUNT(*) FROM strategy_outcomes WHERE alert_id='.$signalId)->fetchColumn()===0,'explicitly deleting archived alert removes its outcome');
+$q=db()->prepare('INSERT INTO alerts(unique_key,created,payload) VALUES(?,?,?)');
+foreach(['bulk-outcome-1','bulk-outcome-2','bulk-outcome-new'] as $key){$q->execute([$key,time(),encode(['strategy_id'=>$s['id']])]);$ids[]=(int)db()->lastInsertId();}
+$owner=(int)db()->query("SELECT id FROM users WHERE role='owner'")->fetchColumn();
+foreach($ids as $id){db()->prepare('INSERT OR REPLACE INTO alert_owners VALUES(?,?)')->execute([$id,$owner]);db()->prepare('INSERT INTO strategy_outcomes(alert_id,strategy_id,exchange,symbol,cohort,started,snapshot,state) VALUES(?,?,?,?,?,?,?,?)')->execute([$id,$s['id'],'wallex','BTCUSDT','confirmed',time(),'{}','{}']);}
+archiveAlert($ids[0],true);
+historyCheck(deleteAlertHistory('clear_outcome_alerts',$ids[1],$owner+100)===0,'bulk outcome deletion rejects another owner');
+historyCheck(deleteAlertHistory('clear_outcome_alerts',$ids[1],$owner)===2,'bulk outcome deletion includes archived outcomes');
+historyCheck((int)db()->query('SELECT count(*) FROM strategy_outcomes WHERE alert_id='.$ids[2])->fetchColumn()===1,'bulk outcome cutoff preserves newly arriving alerts');

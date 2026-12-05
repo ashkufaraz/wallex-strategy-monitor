@@ -20,6 +20,7 @@ function deleteAlertHistory(string $action,mixed $id,?int $ownerId=null):int {
  $sql=match($action){
   'delete_alert'=>'DELETE FROM alerts WHERE id=?',
   'clear_alerts'=>'DELETE FROM alerts WHERE id<=? AND id NOT IN (SELECT alert_id FROM alert_archives)',
+  'clear_outcome_alerts'=>'DELETE FROM alerts WHERE id<=? AND id IN (SELECT alert_id FROM strategy_outcomes)',
   default=>throw new InvalidArgumentException('Unknown alert history action')
  };
  $params=[$id];if($ownerId!==null){$sql.=' AND id IN (SELECT alert_id FROM alert_owners WHERE user_id=?)';$params[]=$ownerId;}
