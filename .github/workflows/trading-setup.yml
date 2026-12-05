@@ -1,0 +1,28 @@
+name: Prepare encrypted Nobitex owner setup
+on:
+  workflow_dispatch:
+    inputs:
+      lease:
+        type: string
+        required: true
+        description: Random 64-hex short-lived setup lease, never exchange credentials
+permissions:
+  contents: read
+concurrency:
+  group: nobitex-owner-setup
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Publish expiring encrypted setup endpoint
+        env:
+          SETUP_LEASE: ${{ inputs.lease }}
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_REMOTE_DIR: ${{ vars.FTP_REMOTE_DIR || '/public_html' }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://ashkufaraz.ir/' }}
+        run: python3 deploy/trading_admin.py

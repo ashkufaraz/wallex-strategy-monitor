@@ -4,7 +4,7 @@ function ac(bool $ok,string $label):void {if(!$ok)throw new RuntimeException('FA
 function fixture():array {
  $db=new PDO('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);$db->exec('CREATE TABLE alerts(id INTEGER PRIMARY KEY,created INTEGER,payload TEXT); CREATE TABLE alert_owners(alert_id INTEGER,user_id INTEGER)');NobitexTrading::migrate($db);
  $db->exec("INSERT INTO nobitex_trading_settings VALUES(1,5,3,'encrypted-test',0); INSERT INTO nobitex_trading_control VALUES(1,1,0,0,NULL)");
- $p=NobitexTrading::plan(['exchange'=>'nobitex','symbol'=>'BTCUSDT','action'=>'LONG','trade'=>['entry'=>['price'=>100],'stop_loss'=>90,'take_profits'=>[120]]],1000,5,3,'collateral');NobitexTrading::reserve($db,1,1,'BTCUSDT',$p);$row=$db->query('SELECT * FROM nobitex_trade_intents')->fetch(PDO::FETCH_ASSOC);return [$db,$row];
+ $p=NobitexTrading::plan(['exchange'=>'nobitex','symbol'=>'BTCUSDT','action'=>'LONG','trade'=>['entry'=>['price'=>100],'stop_loss'=>90,'take_profits'=>[120]]],1000,5,3,'collateral');$p['exit_policy']='LEGACY_SERVER_TP';NobitexTrading::reserve($db,1,1,'BTCUSDT',$p);$row=$db->query('SELECT * FROM nobitex_trade_intents')->fetch(PDO::FETCH_ASSOC);return [$db,$row];
 }
 function api(Closure $handler):NobitexPrivateClient {return new NobitexPrivateClient(['public_key'=>'test','private_key'=>base64_encode(str_repeat('x',32))],static function($method,$path,$body,$headers)use($handler){$result=$handler($method,$path,json_decode($body,true)??[]);return ['status'=>200,'body'=>json_encode($result)];});}
 [$db,$row]=fixture();$calls=[];$position=['id'=>9,'srcCurrency'=>'btc','dstCurrency'=>'usdt','side'=>'buy','createdAt'=>gmdate('c',1000),'status'=>'Open','totalAsset'=>'165','liability'=>'1.5','markPrice'=>'110'];

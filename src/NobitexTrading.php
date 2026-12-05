@@ -7,6 +7,7 @@ final class NobitexTrading {
   $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trading_settings(user_id INTEGER PRIMARY KEY, allocation_pct REAL NOT NULL DEFAULT 5, leverage INTEGER NOT NULL DEFAULT 1, credentials TEXT, updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS nobitex_trade_intents(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,alert_id INTEGER NOT NULL,symbol TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(user_id,alert_id));');
   $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trading_control(user_id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,start_alert INTEGER NOT NULL DEFAULT 0,last_checked INTEGER NOT NULL DEFAULT 0,error TEXT); CREATE INDEX IF NOT EXISTS nobitex_intent_user ON nobitex_trade_intents(user_id,id);');
   $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trading_verified(user_id INTEGER PRIMARY KEY,fingerprint TEXT NOT NULL,checked INTEGER NOT NULL)');
+  $columns=$db->query('PRAGMA table_info(nobitex_trading_verified)')->fetchAll(PDO::FETCH_COLUMN,1);if(!in_array('available_usdt',$columns,true))$db->exec('ALTER TABLE nobitex_trading_verified ADD COLUMN available_usdt REAL');
   // All nonterminal states, including uncertain requests, reserve their symbol.
   $db->exec("CREATE UNIQUE INDEX IF NOT EXISTS nobitex_one_symbol_v2 ON nobitex_trade_intents(user_id,symbol) WHERE status NOT IN ('CLOSED','CANCELLED','SKIPPED','REJECTED')");
  }
@@ -32,7 +33,16 @@ final class NobitexTrading {
   self::migrate($db);$q=$db->prepare('SELECT allocation_pct,leverage,credentials FROM nobitex_trading_settings WHERE user_id=?');$q->execute([$user]);$r=$q->fetch(PDO::FETCH_ASSOC);
   $q=$db->prepare('SELECT * FROM nobitex_trading_control WHERE user_id=?');$q->execute([$user]);$control=$q->fetch(PDO::FETCH_ASSOC)?:[];
   $q=$db->prepare('SELECT id,alert_id,symbol,status,payload,created FROM nobitex_trade_intents WHERE user_id=? ORDER BY id DESC LIMIT 50');$q->execute([$user]);$intents=$q->fetchAll(PDO::FETCH_ASSOC);foreach($intents as &$intent)$intent['plan']=json_decode($intent['payload'],true);unset($intent);foreach($intents as &$intent)unset($intent['payload']);unset($intent);
-  return ['allocation_pct'=>(float)($r['allocation_pct']??5),'leverage'=>(int)($r['leverage']??1),'has_credentials'=>!empty($r['credentials']),'enabled'=>(bool)($control['enabled']??false),'last_checked'=>(int)($control['last_checked']??0),'error'=>$control['error']??null,'basis'=>'collateral','exit_policy'=>'EXCHANGE_STOP_MARKET_SERVER_TAKE_PROFIT','intents'=>$intents,'sodium_available'=>function_exists('sodium_crypto_secretbox')];
+  $q=$db->prepare('SELECT checked,available_usdt FROM nobitex_trading_verified WHERE user_id=? AND fingerprint=?');$q->execute([$user,hash('sha256',(string)($r['credentials']??''))]);$verified=$q->fetch(PDO::FETCH_ASSOC)?:[];
+  $has=!empty($r['credentials']);$sodium=function_exists('sodium_crypto_secretbox');$recent=!empty($control['last_checked'])&&time()-(int)$control['last_checked']<=90;$connection=!empty($verified['checked'])&&time()-(int)$verified['checked']<=3600;
+  $blockers=[];if(!$has)$blockers[]='ابتدا API Key و Secret Key را ذخیره کنید.';if(!$sodium)$blockers[]='افزونه رمزنگاری sodium روی سرور فعال نیست.';if(!$connection)$blockers[]='آزمایش اتصال موفق برای کلید ذخیره‌شده لازم است.';if(!$recent)$blockers[]='زمان‌بند معاملات هنوز این حساب را در ۹۰ ثانیه اخیر بررسی نکرده است.';
+  return ['allocation_pct'=>(float)($r['allocation_pct']??5),'leverage'=>(int)($r['leverage']??1),'has_credentials'=>$has,'enabled'=>(bool)($control['enabled']??false),'last_checked'=>(int)($control['last_checked']??0),'scheduler_recent'=>$recent,'connection_verified'=>$connection,'verified_at'=>(int)($verified['checked']??0),'available_margin_usdt'=>isset($verified['available_usdt'])?(float)$verified['available_usdt']:null,'can_enable'=>!$blockers,'activation_blockers'=>$blockers,'error'=>$control['error']??null,'basis'=>'collateral','exit_policy'=>'EXCHANGE_OCO','intents'=>$intents,'sodium_available'=>$sodium];
+ }
+ static function verify(PDO $db,int $user,?NobitexPrivateClient $api=null):array {
+  self::migrate($db);$q=$db->prepare('SELECT credentials FROM nobitex_trading_settings WHERE user_id=?');$q->execute([$user]);$cipher=$q->fetchColumn();if(!$cipher)throw new RuntimeException('ابتدا کلیدهای نوبیتکس را ذخیره کنید.');
+  $api??=new NobitexPrivateClient(self::open($cipher),null,microtime(true)+20);$balance=NobitexAutoTrader::budget($api);$api->positions('btc');
+  $db->prepare('INSERT INTO nobitex_trading_verified(user_id,fingerprint,checked,available_usdt) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET fingerprint=excluded.fingerprint,checked=excluded.checked,available_usdt=excluded.available_usdt')->execute([$user,hash('sha256',$cipher),time(),$balance]);
+  return ['ok'=>true,'available_margin_usdt'=>$balance,'settings'=>self::view($db,$user)];
  }
  static function save(PDO $db,int $user,array $input):array {
   $lock=fopen(dirname(__DIR__).'/data/nobitex-trading.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);throw new RuntimeException('Trading check is in progress; retry saving shortly');}
@@ -53,10 +63,11 @@ final class NobitexTrading {
   }
   // Persist credentials independently of the live-entry activation checks.
   $enabled=empty($input['save_only'])&&($input['enabled']??false)===true;
-  if($enabled&&(!$cipher||($input['acknowledge_server_tp']??false)!==true))throw new InvalidArgumentException('Credentials and acknowledgement of server-managed take profit are required');
+  if($enabled&&!$cipher)throw new InvalidArgumentException('کلیدهای نوبیتکس ذخیره نشده‌اند؛ ابتدا API Key و Secret Key را ذخیره کنید.');
+  if($enabled&&($input['acknowledge_native_oco']??false)!==true)throw new InvalidArgumentException('گزینه پذیرش ثبت سفارش واقعی و خروج OCO را تأیید کنید.');
   if($enabled){
-   $q=$db->prepare('SELECT last_checked FROM nobitex_trading_control WHERE user_id=?');$q->execute([$user]);if(time()-(int)$q->fetchColumn()>90)throw new InvalidArgumentException('Trading scheduler has not checked this account in the last 90 seconds');
-   $q=$db->prepare('SELECT checked FROM nobitex_trading_verified WHERE user_id=? AND fingerprint=?');$q->execute([$user,hash('sha256',$cipher)]);if(time()-(int)$q->fetchColumn()>3600)throw new InvalidArgumentException('Run the connection test successfully before enabling live entries');
+   $q=$db->prepare('SELECT last_checked FROM nobitex_trading_control WHERE user_id=?');$q->execute([$user]);if(time()-(int)$q->fetchColumn()>90)throw new InvalidArgumentException('زمان‌بند معاملات فعال نیست؛ باید این حساب را در ۹۰ ثانیه اخیر بررسی کرده باشد.');
+   $q=$db->prepare('SELECT checked FROM nobitex_trading_verified WHERE user_id=? AND fingerprint=?');$q->execute([$user,hash('sha256',$cipher)]);if(time()-(int)$q->fetchColumn()>3600)throw new InvalidArgumentException('ابتدا دکمه آزمایش اتصال را بزنید؛ اعتبار آزمایش یک ساعت است.');
   }
   $db->beginTransaction();try{
    $db->prepare('INSERT INTO nobitex_trading_settings VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET allocation_pct=excluded.allocation_pct,leverage=excluded.leverage,credentials=excluded.credentials,updated=excluded.updated')->execute([$user,(float)$pct,(int)$lev,$cipher,time()]);
@@ -82,7 +93,7 @@ final class NobitexTrading {
   $limit=$trade['stop_loss_limit_price']??null;
   if($limit!==null&&(!is_numeric($limit)||!is_finite((float)$limit)||$limit<=0||($long?$limit>$stop:$limit<$stop)))throw new InvalidArgumentException('Invalid stop loss limit price');
   $budget=$available*$pct/100;$notional=$basis==='collateral'?$budget*$leverage:$budget;
-  return ['symbol'=>$alert['symbol'],'side'=>$long?'buy':'sell','entry'=>(float)$entry,'stop_loss'=>(float)$stop,'stop_loss_limit_price'=>$limit===null?null:(float)$limit,'take_profit'=>(float)$target,'allocation_pct'=>$pct,'leverage'=>$leverage,'basis'=>$basis,'collateral'=>$notional/$leverage,'notional'=>$notional,'unrounded_amount'=>$notional/$entry,'status'=>'DRAFT_REQUIRES_MARKET_LIMITS_AND_EXCHANGE_POSITION_CHECK'];
+  return ['symbol'=>$alert['symbol'],'side'=>$long?'buy':'sell','entry'=>(float)$entry,'stop_loss'=>(float)$stop,'stop_loss_limit_price'=>$limit===null?null:(float)$limit,'take_profit'=>(float)$target,'exit_policy'=>'EXCHANGE_OCO','allocation_pct'=>$pct,'leverage'=>$leverage,'basis'=>$basis,'collateral'=>$notional/$leverage,'notional'=>$notional,'unrounded_amount'=>$notional/$entry,'status'=>'DRAFT_REQUIRES_MARKET_LIMITS_AND_EXCHANGE_POSITION_CHECK'];
  }
  static function reserve(PDO $db,int $user,int $alert,string $symbol,array $plan):bool {
   self::migrate($db);$q=$db->prepare("INSERT OR IGNORE INTO nobitex_trade_intents(user_id,alert_id,symbol,status,payload,created) VALUES(?,?,?,'RESERVED',?,?)");$q->execute([$user,$alert,$symbol,json_encode($plan,JSON_THROW_ON_ERROR),time()]);return $q->rowCount()===1;

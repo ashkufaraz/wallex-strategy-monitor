@@ -16,55 +16,56 @@ planned entry/reference price. Unfilled remainder is cancelled after 120 seconds
 on partial fill the remainder is cancelled before protecting the filled position.
 Rounded orders below exchange minimums or exceeding allocation are not submitted.
 
-## Exit policy: no OCO
+## Native exchange OCO for new positions
 
-After entry fills, submit a position-scoped `stop_market` close at the planned stop.
-The first take-profit is stored in the local trade intent and monitored against a
-fresh executable exchange bid (long) or ask (short). It is **not a standing native
-take-profit order**. At the target, cancel the untriggered stop, confirm cancellation,
-reload the actual position and submit a position-scoped market close for its exact
-remaining liability. A triggered/partially executed stop has priority. No opposite
-entry order is used for closing.
+After entry fills, submit one position-scoped close request with `mode: oco`,
+`execution: limit`, `amount` equal to the exact actual position liability,
+`price` equal to the first strategy target, `stopPrice` equal to the strategy stop,
+and `stopLimitPrice` equal to `trade.stop_loss_limit_price` or the trigger itself.
+The official response contains two orders in `orders`: Limit and StopLimit.
+Both IDs must be confirmed before a position is shown as OCO protected.
+Exchange-native linkage cancels the counterpart as the exit executes.
 
-Nobitex reserves liability/assets for outstanding close orders; two independent
-full-size native close orders cannot replace OCO safely. There is an unprotected
-interval after entry and between cancelling a stop and submitting a target exit.
-Market exit price, stop fill price, API availability and server uptime are not
-guaranteed. On a definitive native-stop rejection, request an immediate market
-close instead. On uncertain transport outcome, never blindly resubmit.
+This is not an atomic entry bracket: OCO is attached after entry fills. On a partial
+entry, cancel its remainder before protecting the actual fill. A stop limit can
+trigger without filling. On a definitive OCO rejection, request an emergency
+position-scoped market close. An ambiguous timeout or malformed response suspends
+the intent for manual reconciliation; never blindly repeat a close request.
+Only exchange-confirmed closure releases the symbol reservation.
+
+Existing legacy intents retain their recorded stop-market/server-target lifecycle;
+upgrading the app never silently replaces existing exchange exit orders.
 
 ## Operation
 
-Credential saving is separate from live activation. The Save button uses
-`save_only` and disables new entries without requiring a scheduler heartbeat.
-After saving, test the connection, run the trading scheduler continuously, then
-use the separate activation button. Activation still requires a recent account
-heartbeat, verified credentials and explicit acknowledgement.
+The owner panel shows four independent states: encrypted credentials stored,
+connection test passed, scheduler heartbeat recent, and live entries enabled.
+Saving credentials/sizing disables new entries and does not require a heartbeat.
+Connection testing only reads the margin wallet and active positions; an empty
+wallet can pass authentication but cannot fund an entry. Activation requires a
+successful test within one hour, scheduler activity within 90 seconds, and explicit
+acceptance of live OCO trading. Missing credentials and missing acceptance have
+separate messages. The activate/pause actions use saved sizing, never unsaved inputs.
 
-The order editor stores entry, first target, stop trigger and optional
-`trade.stop_loss_limit_price` on the strategy for future alerts. With this field,
-the position close uses `stop_limit` with the exact filled position liability;
-without it the existing `stop_market` behavior is preserved. A stop limit may
-trigger without filling. Native stop-limit compatibility has not been verified
-against the live exchange in this change. Take profit remains server managed;
-simultaneous exchange-side bracket/OCO placement is not implemented.
+No manual order-price panel is needed: all prices come from the originating alert's
+immutable trade snapshot. Other exchanges, other owners, preliminary/test/cancelled
+alerts, old alerts and alerts without a complete plan never create new entries.
+Default sizing is 5 percent of free margin USDT times configured leverage.
 
-Hourly strategy uploads are public without authentication and use the same strategy
-validation/store as manual uploads, assigned to the designated site owner. See [scheduler API guide](strategy-scheduler-fa.md).
-The trading loop must run continuously even when strategy generation is hourly.
+Run `php trading.php run` under a supervisor, or a server cron every minute invoking
+`php trading.php minute`. The latter runs a bounded 55-second loop with five-second
+wakeups. Account/API polling still respects quotas. The regular strategy scheduler
+must also run to generate alerts. Disabling entries still manages prior positions.
 
-1. Sign in as owner. Save a Nobitex public API key and URL-safe Base64 Ed25519
-   private seed with READ and TRADE permissions. Withdrawal permission is unneeded.
-2. Run the connection test (wallet + active positions; no order is submitted).
-3. Ensure the scheduler heartbeat is recent; accept the displayed exit policy and
-   explicitly enable real entries. Defaults remain disabled.
-4. Existing `cron.php` calls the executor before/among/after normal checks.
-   For continuous operation run `php trading.php run` under a process supervisor;
-   it wakes every 5 seconds, with polling paced by exchange/account limits.
-   Cron-only deployments have longer target detection latency. Native stop remains
-   exchange-side after registration, even if the application stops.
-5. Disabling entries still manages prior positions and cancels pending entry
-   remainder. Credentials cannot be removed/replaced while a trade is unresolved.
+Hourly strategy uploads remain public and independent of exchange credentials;
+see [scheduler API guide](strategy-scheduler-fa.md).
+
+The expiring owner setup workflow uses a random lease, a ten-minute endpoint and
+sealed-box transport encryption to provision keys directly into the server's
+secretbox storage. Exchange credentials are never workflow inputs, repository
+files, logs, or returned status values. The setup endpoint cannot activate trading
+or submit orders and is removed after setup or expiration. It can install only the
+application-specific trading cron while preserving existing crontab entries.
 
 Every intent reserves `(user, symbol)` until exchange-confirmed close/cancellation.
 The exchange is checked for any active position or open order in the base currency
@@ -82,7 +83,7 @@ Credentials use sodium secretbox encryption. The 32-byte master key is generated
 in protected `data/nobitex-trading.key`; it must be backed up together with the
 database. Deployment never uploads local runtime data or replaces this file.
 
-## Official sources checked 2026-12-02
+## Official sources checked 2026-12-05
 
 - [Margin API specification](https://apidocs.nobitex.ir/openapi/margin_trade.yaml)
   — entry, position state, close, delegation limits and liability semantics.
@@ -95,6 +96,6 @@ database. Deployment never uploads local runtime data or replaces this file.
 
 ## Validation
 
-`php tests/nobitex-trading.php` and `php tests/nobitex-auto-trader.php` use isolated
+`php tests/nobitex-trading.php` and `php tests/nobitex-auto-trader.php` and `php tests/nobitex-oco.php` use isolated
 SQLite databases, synthetic keys and injected transports. They do not place real
 orders. Sodium must be enabled. Full PHP suites and deployment tests also apply.

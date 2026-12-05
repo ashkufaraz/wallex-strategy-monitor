@@ -23,7 +23,7 @@ final class NobitexAutoTrader {
  static function budget(NobitexPrivateClient $api):float {
   $d=$api->call('POST','/v2/wallets',['currencies'=>'usdt','type'=>'margin']);$w=$d['wallets']['USDT']??$d['wallets']['usdt']??null;
   if(!is_array($w)||!isset($w['balance'],$w['blocked']))throw new RuntimeException('Margin USDT wallet response incomplete');
-  $balance=self::number($w['balance']);if(!is_numeric($w['blocked'])||!is_finite((float)$w['blocked'])||$w['blocked']<0)throw new RuntimeException('Invalid blocked balance');return self::number($balance-(float)$w['blocked']);
+  foreach(['balance','blocked'] as $key)if(!is_numeric($w[$key])||!is_finite((float)$w[$key])||$w[$key]<0)throw new RuntimeException('Invalid wallet balance');$free=(float)$w['balance']-(float)$w['blocked'];if($free<0)throw new RuntimeException('Invalid free balance');return $free;
  }
  static function limits(NobitexPrivateClient $api,array $p):array {
   $symbol=$p['symbol'];$market=$api->call('GET','/margin/markets/list',['details'=>'true']);$m=$market['markets'][$symbol]??null;
@@ -58,8 +58,10 @@ final class NobitexAutoTrader {
  }
  static function protection(PDO $db,array &$row,array &$p,NobitexPrivateClient $api,array $position):void {
   $amount=self::closeAmount($position);$p['position_id']=(int)$position['id'];$p['stop_client_id']='wm-s-'.$row['user_id'].'-'.$row['alert_id'];
+  $native=($p['exit_policy']??'')==='EXCHANGE_OCO';
   $body=['execution'=>isset($p['stop_loss_limit_price'])?'stop_limit':'stop_market','amount'=>$amount,'stopPrice'=>self::decimal($p['stop_loss']),'clientOrderId'=>$p['stop_client_id']];if(isset($p['stop_loss_limit_price']))$body['price']=self::decimal($p['stop_loss_limit_price']);
-  try{$d=self::write($db,$row,$p,$api,'/positions/'.$p['position_id'].'/close',$body,'STOP_LOSS');}
+  if($native)$body=['mode'=>'oco','execution'=>'limit','amount'=>$amount,'price'=>self::decimal($p['take_profit']),'stopPrice'=>self::decimal($p['stop_loss']),'stopLimitPrice'=>self::decimal($p['stop_loss_limit_price']??$p['stop_loss']),'clientOrderId'=>'wm-o-'.$row['user_id'].'-'.$row['alert_id']];
+  try{$d=self::write($db,$row,$p,$api,'/positions/'.$p['position_id'].'/close',$body,$native?'OCO_EXITS':'STOP_LOSS');}
   catch(Throwable $e){
    // Only a definitive exchange rejection permits a different exit request.
    // A timeout may mean the stop exists; never blindly create another order.
@@ -67,6 +69,12 @@ final class NobitexAutoTrader {
    $p['emergency_reason']='Native stop rejected: requesting immediate position close';
    $d=self::write($db,$row,$p,$api,'/positions/'.$p['position_id'].'/close',['execution'=>'market','amount'=>$amount,'clientOrderId'=>'wm-f-'.$row['user_id'].'-'.$row['alert_id']],'EMERGENCY_CLOSE');
    $p['exit_order_id']=(int)self::newOrder($d)['id'];self::persist($db,$row,$p,'EXIT_PENDING');return;
+  }
+  if($native){
+   $orders=$d['orders']??null;if(!is_array($orders)||count($orders)!==2)throw new RuntimeException('OCO response lacks two order IDs; manual reconciliation required');
+   $ids=[];foreach($orders as $order){if(!is_array($order)||filter_var($order['id']??null,FILTER_VALIDATE_INT)===false||$order['id']<=0)throw new RuntimeException('OCO response has an invalid order ID');$execution=strtolower(str_replace(['_','-'],'',(string)($order['execution']??'')));if(!in_array($execution,['limit','stoplimit'],true)||isset($ids[$execution]))throw new RuntimeException('OCO response lacks distinct target and stop orders');$ids[$execution]=(int)$order['id'];}
+   if($ids['limit']===$ids['stoplimit'])throw new RuntimeException('OCO response repeats an order ID');
+   $p['take_profit_order_id']=$ids['limit'];$p['stop_order_id']=$ids['stoplimit'];$p['stop_loss_limit_price']=$p['stop_loss_limit_price']??$p['stop_loss'];$p['protected_amount']=$amount;$p['oco_created_at']=time();self::persist($db,$row,$p,'OCO_PROTECTED');return;
   }
   $order=self::newOrder($d);$p['stop_order_id']=(int)$order['id'];$p['protected_amount']=$amount;self::persist($db,$row,$p,'PROTECTED');
  }
@@ -89,6 +97,15 @@ final class NobitexAutoTrader {
   if(($position['status']??'')==='Closed'){self::persist($db,$row,$p,'CLOSED');return;}
   if(($position['status']??'')!=='Open')throw new RuntimeException('Position is not open; exchange settlement needs review');
   if($row['status']==='PROTECTING'){self::protection($db,$row,$p,$api,$position);return;}
+  if(in_array($row['status'],['OCO_PROTECTED','OCO_EXIT_PENDING'],true)){
+   $target=$api->order($p['take_profit_order_id']);$stop=$api->order($p['stop_order_id']);$statuses=[strtolower($target['status']??''),strtolower($stop['status']??'')];
+   $live=['inactive','active','new','partiallyfilled','partially_filled'];$working=count(array_filter($statuses,fn($s)=>in_array($s,$live,true)));
+   foreach($statuses as $s)if(!in_array($s,array_merge($live,['done','canceled','cancelled']),true))throw new RuntimeException('Exchange OCO protection is no longer active; manual review required');
+   if(!$working&&!in_array('done',$statuses,true))throw new RuntimeException('Exchange OCO protection is no longer active; manual review required');
+   if(!$working){$p['settlement_wait_at']??=$now;if($now-$p['settlement_wait_at']>60)throw new RuntimeException('Exit finished but position remains open; manual review required');}
+   elseif(!array_intersect($statuses,['canceled','cancelled','done'])){unset($p['settlement_wait_at']);self::persist($db,$row,$p,'OCO_PROTECTED');return;}
+   $p['oco_order_statuses']=$statuses;self::persist($db,$row,$p,'OCO_EXIT_PENDING');return;
+  }
   if($row['status']==='EXIT_PENDING'){
    $order=$api->order($p['exit_order_id']);if(!self::done($order))return;
    // A market exit can partially execute; never assume a flat position.
