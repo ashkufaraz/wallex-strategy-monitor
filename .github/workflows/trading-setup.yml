@@ -2,10 +2,10 @@ name: Prepare encrypted Nobitex owner setup
 on:
   workflow_dispatch:
     inputs:
-      lease:
+      lease_hash:
         type: string
         required: true
-        description: Random 64-hex short-lived setup lease, never exchange credentials
+        description: SHA256 of a locally held random setup lease; never the lease itself or exchange credentials
 permissions:
   contents: read
 concurrency:
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Publish expiring encrypted setup endpoint
         env:
-          SETUP_LEASE: ${{ inputs.lease }}
+          SETUP_LEASE_HASH: ${{ inputs.lease_hash }}
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}

@@ -6,15 +6,11 @@ import os
 import re
 import ssl
 import time
-import urllib.request
-import urllib.error
 from pathlib import Path
 
-token=os.environ['SETUP_LEASE']
-if not re.fullmatch(r'[a-f0-9]{64}',token):
-    raise ValueError('Invalid setup lease')
-print('::add-mask::'+token,flush=True)
-digest=hashlib.sha256(token.encode()).hexdigest()
+digest=os.environ['SETUP_LEASE_HASH']
+if not re.fullmatch(r'[a-f0-9]{64}',digest):
+    raise ValueError('Invalid setup lease hash')
 name='trading-admin-'+digest[:24]+'.php'
 key='data/trading-setup-'+digest+'.key'
 payload=Path(__file__).with_suffix('.php').read_text(encoding='utf-8').replace('__TOKEN_HASH__',digest).replace('__EXPIRES__',str(int(time.time())+600))
@@ -30,13 +26,6 @@ finally:
 try:
     for _ in range(40):
         time.sleep(15)
-        try:
-            req=urllib.request.Request(os.environ['SITE_URL'].rstrip('/')+'/'+name,headers={'X-Setup-Token':token})
-            with urllib.request.urlopen(req,timeout=10) as response:response.read()
-        except urllib.error.HTTPError as error:
-            if error.code==404:break
-        except OSError:
-            pass
 finally:
     ftp=ftplib.FTP_TLS(context=ssl.create_default_context(),timeout=30)
     try:
