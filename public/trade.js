@@ -10,13 +10,15 @@ const tradeDetails = {
     return item.state.cancelled_at ? 'شروع مجدد پس از لغو' : (item.config.enabled ? 'توقف' : 'فعال‌سازی');
   },
   title(payload) { if(payload.type==='notification_test')return payload.message; if(payload.type==='scanner_pattern')return 'تأیید الگوی نموداری'; if(payload.type==='entry_conditions_only')return 'فقط شرط‌های ورود بدون اندیکاتور تأیید شده'; if(payload.type==='binance_signal')return 'سیگنال بایننس شناسایی شد'; if(payload.type==='manual_review')return 'آماده بررسی برای ورود دستی'; if(payload.type==='execution_ready')return 'آمادگی مسیر تأییدشده'; return payload.type === 'cancelled' ? 'استراتژی لغو شد' : payload.action; },
+  entryGuardText(payload){const g=payload.entry_guard;if(!g||g.eligible||g.reason!=='entry_price_gap')return '';return `اختلاف ورود ${Number(g.gap_pct).toFixed(3)}٪ بیشتر از حد مجاز ${g.max_gap_pct}٪ است؛ فقط هشدار، بدون معامله و بدون اثر در وین‌ریت. قیمت هنگام هشدار ${g.observed_price} · ورود استراتژی ${g.entry_price}`;},
+  entryGuardHtml(payload){const text=this.entryGuardText(payload);if(!text)return '';const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));return '<div class="summary error">'+escape(text)+'</div>';},
   alertHtml(payload) {
     if(payload.type==='notification_test')return payload.message;
     if(payload.type==='scanner_pattern'){const div=document.createElement('div');div.className='summary';div.textContent=payload.message+' ? ??? ????: '+(payload.reference_target??'?')+' ? ?? ?????: '+(payload.suggested_invalidation??'?')+' ? ??? ????? ???????? ???? ?? ?????? ????? ???? ???.';return div.outerHTML;}
     if(payload.type==='scanner_manual_review'){const div=document.createElement('div');div.className='summary';div.textContent=this.notification(payload);return div.outerHTML+this.html(payload.trade,payload.action);}
-    if(payload.type==='entry_conditions_only'){const div=document.createElement('div');div.className='summary entry-only-warning';div.textContent=this.entryOnlyMessage;return div.outerHTML+(payload.entry_evidence?.length?`<details><summary>مسیر و شرط‌های ثبت‌شده هنگام صدور هشدار</summary>${strategyDetails.rules(payload.entry_evidence,true)}</details>`:'<p class="small muted">برای این هشدار قدیمی، تصویر شرط‌های زمان صدور ذخیره نشده است.</p>');}
+    if(payload.type==='entry_conditions_only'){const div=document.createElement('div');div.className='summary entry-only-warning';div.textContent=this.entryOnlyMessage;return this.entryGuardHtml(payload)+div.outerHTML+(payload.entry_evidence?.length?`<details><summary>مسیر و شرط‌های ثبت‌شده هنگام صدور هشدار</summary>${strategyDetails.rules(payload.entry_evidence,true)}</details>`:'<p class="small muted">برای این هشدار قدیمی، تصویر شرط‌های زمان صدور ذخیره نشده است.</p>');}
     if(['binance_signal','manual_review'].includes(payload.type)){const div=document.createElement('div');div.className='summary';div.textContent=this.notification(payload);return div.outerHTML;}
-    if (payload.type !== 'cancelled') return this.html(payload.trade, payload.action);
+    if (payload.type !== 'cancelled') return this.entryGuardHtml(payload)+this.html(payload.trade, payload.action);
     const div = document.createElement('div');
     div.className = 'summary error';
     div.textContent = `استراتژی متوقف شد. دلیل: ${payload.reason}`;
@@ -24,7 +26,7 @@ const tradeDetails = {
   },
   lines(trade, action) {
     if (!trade) return ['جزئیات سفارش در این هشدار ثبت نشده است.'];
-    const price = trade.entry.reference_price ?? trade.entry.price;
+    const price = trade.entry.price ?? trade.entry.reference_price;
     const lines = [
       `نوع معامله: ${action === 'LONG' ? 'لانگ / خرید' : 'شورت / فروش'} (${action})`,
       `نوع ورود: ${trade.entry.type === 'LIMIT' ? 'لیمیت' : 'مارکت'}`,
@@ -47,7 +49,7 @@ const tradeDetails = {
     const escape = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     return '<div class="summary">' + this.lines(trade, action).map(line => `<div>${escape(line)}</div>`).join('') + '</div>';
   },
-  notification(payload) {const text=this.notificationBody(payload),label=payload.exchange==='binance'?'بایننس فیوچرز':payload.exchange==='nobitex'?'\u0646\u0648\u0628\u06cc\u062a\u06a9\u0633':'\u0648\u0627\u0644\u06a9\u0633';return payload.exchange&&!String(text).startsWith(label)?label+' / '+text:text;},
+  notification(payload) {const note=this.entryGuardText(payload),text=this.notificationBody(payload)+(note?'\n'+note:''),label=payload.exchange==='binance'?'بایننس فیوچرز':payload.exchange==='nobitex'?'\u0646\u0648\u0628\u06cc\u062a\u06a9\u0633':'\u0648\u0627\u0644\u06a9\u0633';return payload.exchange&&!String(text).startsWith(label)?label+' / '+text:text;},
   notificationBody(payload) {
     if(payload.type==='notification_test')return payload.message;
     if(payload.type==='scanner_pattern')return payload.message;

@@ -24,7 +24,8 @@ def inventory(source):
     names = {name for name, _ in files}
     if any(name not in names for name in required):
         raise ValueError('Access protection files are required')
-    return sorted(files, key=lambda pair: (not pair[0].endswith('.htaccess'), pair[0]))
+    # Publish this backwards-compatible helper before replacing live callers.
+    return sorted(files, key=lambda pair: (not pair[0].endswith('.htaccess'), pair[0] != 'src/EntryPriceGuard.php', pair[0]))
 
 
 def upload(source):

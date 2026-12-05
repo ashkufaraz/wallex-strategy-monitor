@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/EntryPriceGuard.php';
 
 /** Immutable alert cohorts, evaluated as hypothetical trades on their own exchange. */
 final class StrategyOutcomes
@@ -45,7 +46,7 @@ final class StrategyOutcomes
   if($alertId<=(int)setting('outcomes_min_alert_id','0')||$created<(int)setting('outcomes_since','0'))return;
   if(!in_array($p['type']??'signal',['signal','entry_conditions_only','binance_signal'],true))return;
   $trade=$p['evaluation_trade']??$p['trade']??null;$cohort=($p['type']??'')==='entry_conditions_only'?'preliminary':'confirmed';
-  $entry=$trade['entry']['reference_price']??$trade['entry']['price']??$p['price']??null;
+  $entry=$trade['entry']['price']??$trade['entry']['reference_price']??$p['price']??null;
   $state=['status'=>'UNAVAILABLE','reason'=>'missing_trade_snapshot','cursor'=>intdiv($created,60)*60,'partial_minute'=>$created%60!==0,
    'targets'=>[],'entered_at'=>null,'closed_at'=>null,'tp1_result'=>null,'last_price'=>$p['price']??null,
    'coverage'=>'closed_minutes_only; barrier touches in the partial creation minute are ambiguous'];
@@ -63,6 +64,7 @@ final class StrategyOutcomes
   $snapshot=['name'=>$p['name']??'','action'=>$p['action']??null,'entry_price'=>$entry,'trade'=>$trade,
    'strategy_created_at'=>$p['strategy_created_at']??null,'event_time'=>$p['event_time']??null,'price_at_alert'=>$p['price']??null];
   $state['evaluation_basis']='alert_from_issuance';$state['evaluation_mode']='shared_alert_price_v2';$state['coverage']='sampled_strategy_prices; movements between checks are not observed';
+  $state=EntryPriceGuard::outcome($snapshot,$state);
   if(is_numeric($snapshot['price_at_alert']??null))$state=self::advancePrice($snapshot,$state,(float)$snapshot['price_at_alert'],$created);
   $q=db()->prepare('SELECT user_id FROM alert_owners WHERE alert_id=?');$q->execute([$alertId]);$owner=$q->fetchColumn();
   db()->prepare('INSERT OR IGNORE INTO strategy_outcomes(alert_id,strategy_id,version,exchange,symbol,cohort,started,owner_id,snapshot,state,last_check) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
@@ -75,6 +77,7 @@ final class StrategyOutcomes
  }
  /** Sequential closed minutes only. Unknown intra-minute order is never resolved optimistically. */
  static function advance(array $snapshot,array $state,array $bars,int $until):array {
+  $state=EntryPriceGuard::outcome($snapshot,$state);
   if(!in_array($state['status'],['PENDING_ENTRY','OPEN'],true))return $state;
   $long=$snapshot['action']==='LONG';$entry=(float)$snapshot['entry_price'];$stop=(float)$snapshot['trade']['stop_loss'];
   for($t=(int)$state['cursor'];$t<$until;$t+=60){
@@ -121,6 +124,7 @@ final class StrategyOutcomes
  }
  /** Evaluate only prices already fetched by the strategy runner. No market I/O here. */
  static function advancePrice(array $snapshot,array $state,float $price,int $at):array {
+  $state=EntryPriceGuard::outcome($snapshot,$state);
   if(!is_finite($price)||$price<=0)throw new InvalidArgumentException('Invalid shared outcome price');
   if(!in_array($state['status'],['OPEN','PENDING_ENTRY'],true)||$at<=($state['sample_at']??0))return $state;
   $state['sample_at']=$at;$state['last_price']=$price;$state['data_error']=null;
@@ -142,6 +146,7 @@ final class StrategyOutcomes
  }
  /** Switch unresolved legacy candle evaluations to actual saved price observations. */
  static function sharedState(array $row,array $snapshot,array $state,int $until):array {
+  $state=EntryPriceGuard::outcome($snapshot,$state);if(($state['status']??'')==='EXCLUDED_ENTRY_GAP')return $state;
   if(($state['evaluation_mode']??'')==='shared_alert_price_v2')return $state;
   $prior=$state;
   $state['evaluation_basis']='alert_from_issuance';$state['evaluation_mode']='shared_alert_price_v2';$state['coverage']='sampled_strategy_prices; movements between checks are not observed';
@@ -174,7 +179,7 @@ final class StrategyOutcomes
  }
  static function view():array {
   $q=db()->prepare('SELECT * FROM strategy_outcomes WHERE alert_id>? AND started>=? ORDER BY alert_id DESC');$q->execute([(int)setting('outcomes_min_alert_id','0'),(int)setting('outcomes_since','0')]);$items=[];
-  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r)$items[]=['can_manage'=>ownsAlert((int)$r['alert_id']),'alert_id'=>(int)$r['alert_id'],'strategy_id'=>$r['strategy_id'],'version'=>$r['version'],'exchange'=>$r['exchange'],'symbol'=>$r['symbol'],'cohort'=>$r['cohort'],'started'=>(int)$r['started'],'last_check'=>(int)$r['last_check'],'snapshot'=>json_decode($r['snapshot'],true),'state'=>json_decode($r['state'],true)];
+  foreach($q->fetchAll(PDO::FETCH_ASSOC) as $r){$snapshot=json_decode($r['snapshot'],true);$state=EntryPriceGuard::outcome($snapshot,json_decode($r['state'],true));$items[]=['can_manage'=>ownsAlert((int)$r['alert_id']),'alert_id'=>(int)$r['alert_id'],'strategy_id'=>$r['strategy_id'],'version'=>$r['version'],'exchange'=>$r['exchange'],'symbol'=>$r['symbol'],'cohort'=>$r['cohort'],'started'=>(int)$r['started'],'last_check'=>(int)$r['last_check'],'snapshot'=>$snapshot,'state'=>$state];}
   return $items;
  }
  /** One immutable baseline per strategy: earliest confirmed alert, otherwise earliest preliminary. */
@@ -186,6 +191,8 @@ final class StrategyOutcomes
   return array_values($selected);
  }
  static function report(array $items):array {
+  foreach($items as &$item)if(isset($item['snapshot']))$item['state']=EntryPriceGuard::outcome($item['snapshot'],$item['state']);unset($item);
+  $excluded=array_values(array_filter($items,fn($r)=>EntryPriceGuard::excluded($r)));$items=array_values(array_filter($items,fn($r)=>!EntryPriceGuard::excluded($r)));
   $items=self::uniqueStrategies($items);$groups=[];
   foreach(['all','preliminary','confirmed'] as $cohort){$rows=array_values(array_filter($items,fn($r)=>$cohort==='all'||$r['cohort']===$cohort));$wins=0;$losses=0;$ambiguous=0;$pending=0;$unavailable=0;$targets=[];$ids=[];
    foreach($rows as $r){$s=$r['state'];$ids[$r['strategy_id']]=true;if($s['tp1_result']==='WIN')$wins++;elseif($s['tp1_result']==='LOSS')$losses++;
@@ -193,7 +200,7 @@ final class StrategyOutcomes
     foreach($s['targets'] as $i=>$target){$targets[$i]??=['target'=>$i+1,'hit'=>0,'miss'=>0];if($target['hit_at']!==null)$targets[$i]['hit']++;elseif($s['status']==='STOPPED')$targets[$i]['miss']++;}
    }
    foreach($targets as &$target)$target['hit_rate']=$target['hit']+$target['miss']?100*$target['hit']/($target['hit']+$target['miss']):null;unset($target);
-   $groups[$cohort]=['alerts'=>count($rows),'strategies'=>count($ids),'wins'=>$wins,'losses'=>$losses,'resolved'=>$wins+$losses,'win_rate'=>$wins+$losses?100*$wins/($wins+$losses):null,'ambiguous'=>$ambiguous,'pending'=>$pending,'unavailable'=>$unavailable,'targets'=>array_values($targets)];
+   $groups[$cohort]=['alerts'=>count($rows),'strategies'=>count($ids),'wins'=>$wins,'losses'=>$losses,'resolved'=>$wins+$losses,'win_rate'=>$wins+$losses?100*$wins/($wins+$losses):null,'ambiguous'=>$ambiguous,'pending'=>$pending,'unavailable'=>$unavailable,'excluded'=>count(array_filter($excluded,fn($r)=>$cohort==='all'||$r['cohort']===$cohort)),'targets'=>array_values($targets)];
   }
   return $groups;
  }

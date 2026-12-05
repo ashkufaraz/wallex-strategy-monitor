@@ -14,7 +14,7 @@ $client=api(function($method,$path,$body)use(&$calls,&$position){$calls[]=[$meth
  if(str_starts_with($path,'/margin/markets/list'))return ['status'=>'ok','markets'=>['BTCUSDT'=>['buyEnabled'=>true,'maxLeverage'=>'5']]];
  if(str_starts_with($path,'/margin/v2/delegation-limit'))return ['status'=>'ok','limits'=>['buy'=>[['leverage'=>'3','limit'=>'10000']]]];
  if($path==='/v2/options')return ['status'=>'ok','nobitex'=>['amountPrecisions'=>['BTCUSDT'=>'0.001'],'pricePrecisions'=>['BTCUSDT'=>'0.01'],'minOrders'=>['usdt'=>'0.5']]];
- if($path==='/v3/orderbook/BTCUSDT')return ['status'=>'ok','lastUpdate'=>1005000,'bids'=>[['109','1']],'asks'=>[['110','1']]];
+ if($path==='/v3/orderbook/BTCUSDT')return ['status'=>'ok','lastUpdate'=>1005000,'bids'=>[['99.9','1']],'asks'=>[['100','1']]];
  if($path==='/margin/orders/add')return ['status'=>'ok','order'=>['id'=>10]];
  if($path==='/market/orders/status')return ['status'=>'ok','order'=>['id'=>$body['id'],'status'=>$body['id']===10?'Done':'Inactive','matchedAmount'=>$body['id']===10?'1.5':'0']];
  if($path==='/positions/9/close')return ['status'=>'ok','order'=>['id'=>11]];

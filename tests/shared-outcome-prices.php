@@ -11,7 +11,7 @@ $capture=function(array $config,int $created,float $alertPrice=100) {
 $get=fn($id)=>array_values(array_filter(StrategyOutcomes::view(),fn($r)=>$r['alert_id']===$id))[0];
 $market=$capture($s,$at);$other=$s;$other['id']='other-strategy';$otherId=$capture($other,$at);
 $foreign=$s;$foreign['exchange']='nobitex';$foreignId=$capture($foreign,$at);
-$limit=$s;$limit['id']='limit-short';$limit['trade']['entry']=['type'=>'LIMIT','price'=>105];$limitId=$capture($limit,$at);
+$limit=$s;$limit['id']='limit-short';$limit['trade']['entry']=['type'=>'LIMIT','price'=>100.4];$limitId=$capture($limit,$at);
 $long=$s;$long['id']='long';$long['action']='LONG';$long['trade']['stop_loss']=90;$long['trade']['take_profits']=[110,120];$longId=$capture($long,$at);
 sharedCheck($get($limitId)['state']['status']==='OPEN'&&$get($limitId)['state']['evaluation_basis']==='alert_from_issuance','limit alert performance starts at issuance without claiming an order fill');
 db()->prepare('INSERT INTO strategies VALUES(?,?,?,?)')->execute([$s['id'],'v1',encode(Strategy::validate($s)),encode(Strategy::fresh($s,$at))]);

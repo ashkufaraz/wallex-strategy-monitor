@@ -6,7 +6,7 @@ function ocoApi(Closure $handler):NobitexPrivateClient {return new NobitexPrivat
 function ocoFixture(string $action='LONG'):array {
  $db=new PDO('sqlite::memory:',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);$db->exec('CREATE TABLE alerts(id INTEGER PRIMARY KEY,created INTEGER,payload TEXT); CREATE TABLE alert_owners(alert_id INTEGER,user_id INTEGER)');NobitexTrading::migrate($db);
  $db->exec("INSERT INTO nobitex_trading_settings VALUES(1,5,3,'synthetic',0); INSERT INTO nobitex_trading_control VALUES(1,1,0,0,NULL)");
- $alert=['exchange'=>'nobitex','symbol'=>'BTCUSDT','action'=>$action,'event_time'=>1000,'trade'=>['entry'=>['price'=>100],'stop_loss'=>$action==='LONG'?90:110,'take_profits'=>[$action==='LONG'?120:80]]];
+ $alert=['exchange'=>'nobitex','symbol'=>'BTCUSDT','action'=>$action,'event_time'=>1000,'price'=>100,'trade'=>['entry'=>['price'=>100],'stop_loss'=>$action==='LONG'?90:110,'take_profits'=>[$action==='LONG'?120:80]]];
  $db->prepare('INSERT INTO alerts VALUES(1,1000,?)')->execute([json_encode($alert)]);$db->exec('INSERT INTO alert_owners VALUES(1,1)');return [$db,$alert];
 }
 foreach(['LONG','SHORT'] as $side){
@@ -18,7 +18,7 @@ foreach(['LONG','SHORT'] as $side){
   if(str_starts_with($path,'/margin/markets/list'))return ['status'=>'ok','markets'=>['BTCUSDT'=>['buyEnabled'=>true,'sellEnabled'=>true,'maxLeverage'=>'5']]];
   if(str_starts_with($path,'/margin/v2/delegation-limit'))return ['status'=>'ok','limits'=>['buy'=>[['leverage'=>'3','limit'=>'10000']],'sell'=>[['leverage'=>'3','limit'=>'10000']]]];
   if($path==='/v2/options')return ['status'=>'ok','nobitex'=>['amountPrecisions'=>['BTCUSDT'=>'0.001'],'pricePrecisions'=>['BTCUSDT'=>'0.01'],'minOrders'=>['usdt'=>'0.5']]];
-  if($path==='/v3/orderbook/BTCUSDT')return ['status'=>'ok','lastUpdate'=>1000000,'bids'=>[['99','2']],'asks'=>[['101','2']]];
+  if($path==='/v3/orderbook/BTCUSDT')return ['status'=>'ok','lastUpdate'=>1000000,'bids'=>[['99.9','2']],'asks'=>[['100.1','2']]];
   if($path==='/margin/orders/add'){$writes[]=[$path,$body];$entered=true;return ['status'=>'ok','order'=>['id'=>10]];}
   if($path==='/market/orders/status')return ['status'=>'ok','order'=>['id'=>$body['id'],'execution'=>$body['id']===12?'StopLimit':'Limit','status'=>$body['id']===10?'Done':($body['id']===11?'Active':'Inactive'),'matchedAmount'=>$body['id']===10?'1.5':'0']];
   if($path==='/positions/9/close'){$writes[]=[$path,$body];return ['status'=>'ok','orders'=>[['id'=>12,'execution'=>'StopLimit'],['id'=>11,'execution'=>'Limit']]];}

@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/EntryPriceGuard.php';
 require_once __DIR__.'/MarketData.php';
 
 final class SmsFallback {
@@ -36,7 +37,7 @@ final class SmsFallback {
   if(!is_array($entry)||empty($entry['messageid']))throw new RuntimeException('SMS acceptance unknown; not retried automatically');
   return ['message_id'=>(string)$entry['messageid'],'status'=>(int)($entry['status']??0)];
  }
- static function message(array $p):string {return MarketScope::label($p['exchange']??'wallex').' / '.self::messageBody($p);}
+ static function message(array $p):string {$guard=EntryPriceGuard::alert($p);$note=$guard['reason']==='entry_price_gap'?"\n".EntryPriceGuard::message($guard):'';return MarketScope::label($p['exchange']??'wallex').' / '.self::messageBody($p).$note;}
  static function messageBody(array $p):string {
   if(($p['type']??'')==='notification_test')return 'آزمون اعلان؛ سیگنال معاملاتی نیست';
   if(($p['type']??'')==='scanner_pattern')return ($p['message']??'تأیید الگوی نموداری')."\nashkufaraz.ir/public/";

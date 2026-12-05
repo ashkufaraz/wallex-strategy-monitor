@@ -23,6 +23,8 @@ jobs:
           php tests/nobitex-trading.php
           php tests/nobitex-auto-trader.php
           php tests/nobitex-oco.php
+          php tests/entry-price-guard.php
+          php tests/nobitex-entry-gap.php
           php tests/strategy-scheduler.php
           python3 tests/public-strategy-upload.py
           python3 tools/scanner-audit.py --output reports/scanner-audit-ci

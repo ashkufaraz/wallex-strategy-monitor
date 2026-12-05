@@ -8,13 +8,29 @@ and account delegation limits must support the requested leverage; it is never
 silently reduced. Quantity is rounded down to the market step. No wallet transfers
 or withdrawal endpoints are implemented.
 
-Only fresh confirmed Nobitex strategy entry alerts with an explicit trade plan
+Only fresh confirmed Nobitex or Binance strategy entry alerts with an explicit trade plan
 are eligible. Preliminary alerts, cancellations, test notifications, chart-only
 patterns, other exchanges and alerts predating activation are excluded. The first
 take-profit is used for a full position exit. Entry is a limit order at the alert's
 planned entry/reference price. Unfilled remainder is cancelled after 120 seconds;
 on partial fill the remainder is cancelled before protecting the filled position.
 Rounded orders below exchange minimums or exceeding allocation are not submitted.
+
+## Entry eligibility and Binance to Nobitex routing
+
+All execution remains on Nobitex. The source exchange remains recorded on the
+intent. Both native Nobitex and Binance strategy alerts must pass an absolute
+entry-price deviation limit of 0.5 percent at issuance. Immediately before order
+submission, check the rounded entry again against a fresh executable Nobitex
+ask (buy) or bid (sell). A failed check creates a SKIPPED intent without sending
+an order. A failed Nobitex execution-price check also atomically excludes that
+alert's outcome from win-rate calculations. Do not shift the entry/stop/target
+to force eligibility. Existing open positions and their exits are not rewritten.
+
+Alerts outside the limit remain visible but are excluded from wins, losses,
+pending totals, target-hit rates and the win-rate denominator. Historical outcomes
+are checked against their saved alert-time price as well. See
+[the Persian rule and worked example](entry-price-guard-fa.md).
 
 ## Native exchange OCO for new positions
 
@@ -48,7 +64,7 @@ acceptance of live OCO trading. Missing credentials and missing acceptance have
 separate messages. The activate/pause actions use saved sizing, never unsaved inputs.
 
 No manual order-price panel is needed: all prices come from the originating alert's
-immutable trade snapshot. Other exchanges, other owners, preliminary/test/cancelled
+immutable trade snapshot. Exchanges other than Nobitex/Binance, other owners, preliminary/test/cancelled
 alerts, old alerts and alerts without a complete plan never create new entries.
 Default sizing is 5 percent of free margin USDT times configured leverage.
 

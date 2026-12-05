@@ -7,6 +7,16 @@ final class NobitexAutoTrader {
  static function number(mixed $v):float {if(!is_numeric($v)||!is_finite((float)$v)||(float)$v<=0)throw new RuntimeException('Invalid positive exchange amount');return (float)$v;}
  static function decimal(float $v,int $precision=10):string {if(!is_finite($v)||$v<0)throw new RuntimeException('Invalid decimal');return rtrim(rtrim(number_format($v,$precision,'.',''),'0'),'.')?:'0';}
  static function persist(PDO $db,array &$row,array $p,string $status):void {$row['status']=$status;$row['payload']=json_encode($p,JSON_THROW_ON_ERROR);$db->prepare('UPDATE nobitex_trade_intents SET status=?,payload=? WHERE id=?')->execute([$status,$row['payload'],$row['id']]);}
+ static function skipAlert(PDO $db,int $user,array $alert,array $payload,array $guard,string $reason):void {
+  $plan=['symbol'=>$payload['symbol']??'','side'=>($payload['action']??'')==='LONG'?'buy':'sell','entry'=>$guard['entry_price'],'source_exchange'=>$payload['exchange']??null,'execution_exchange'=>'nobitex','signal_price'=>$payload['price']??null,'entry_guard'=>$guard,'reason'=>$reason];
+  $db->prepare("INSERT OR IGNORE INTO nobitex_trade_intents(user_id,alert_id,symbol,status,payload,created) VALUES(?,?,?,'SKIPPED',?,?)")->execute([$user,$alert['id'],$plan['symbol'],json_encode($plan,JSON_THROW_ON_ERROR),time()]);
+ }
+ static function excludeExecutionOutcome(PDO $db,array $row,array $guard):void {
+  if(!$db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='strategy_outcomes'")->fetchColumn())return;
+  $q=$db->prepare('SELECT state FROM strategy_outcomes WHERE alert_id=? AND (owner_id=? OR owner_id IS NULL)');$q->execute([$row['alert_id'],$row['user_id']]);$raw=$q->fetchColumn();if($raw===false)return;$state=json_decode($raw,true);
+  $state['excluded_previous_result']??=['status'=>$state['status']??null,'tp1_result'=>$state['tp1_result']??null];$state['status']='EXCLUDED_ENTRY_GAP';$state['reason']='execution_entry_price_gap';$state['tp1_result']=null;$state['entry_guard']=$guard+['basis'=>'nobitex_execution'];
+  $db->prepare('UPDATE strategy_outcomes SET state=? WHERE alert_id=? AND state=?')->execute([json_encode($state,JSON_THROW_ON_ERROR),$row['alert_id'],$raw]);
+ }
  static function write(PDO $db,array &$row,array &$p,NobitexPrivateClient $api,string $path,array $body,string $kind):array {
   $p['pending_write']=['kind'=>$kind,'at'=>time(),'client_id'=>$body['clientOrderId']??null];self::persist($db,$row,$p,'SUBMITTING');
   try{$d=$api->call('POST',$path,$body);}catch(Throwable $e){$p['error']=$e->getMessage();self::persist($db,$row,$p,'UNKNOWN');throw $e;}
@@ -44,6 +54,10 @@ final class NobitexAutoTrader {
   // Check all active positions in this base currency, regardless of quote or side.
   if($api->positions($src)||$api->orders($src)){self::persist($db,$row,$p+['reason'=>'Existing exchange position or pending order'],'SKIPPED');return;}
   $p=self::limits($api,$p);$quote=self::quote($api,$row['symbol'],$p['side'],$now);
+  $p['execution_entry_guard']=EntryPriceGuard::assess(['entry'=>['price'=>$p['entry']]],$quote);$p['execution_quote']=$quote;
+  if(!$p['execution_entry_guard']['eligible']){
+   $p['reason']='قیمت تازه نوبیتکس: '.EntryPriceGuard::message($p['execution_entry_guard']);$db->beginTransaction();try{self::persist($db,$row,$p,'SKIPPED');self::excludeExecutionOutcome($db,$row,$p['execution_entry_guard']);$db->commit();}catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}return;
+  }
   if(!($p['side']==='buy'?($quote>$p['stop_loss']&&$quote<$p['take_profit']):($quote<$p['stop_loss']&&$quote>$p['take_profit']))){self::persist($db,$row,$p+['reason'=>'Stop or target already crossed before entry'],'SKIPPED');return;}
   $p['submitted_at']=$now;$p['entry_client_id']='wm-e-'.$row['user_id'].'-'.$row['alert_id'];
   $q=$db->prepare('SELECT enabled FROM nobitex_trading_control WHERE user_id=?');$q->execute([$row['user_id']]);if(!(bool)$q->fetchColumn()){self::persist($db,$row,$p,'CANCELLED');return;}
@@ -145,8 +159,10 @@ final class NobitexAutoTrader {
      $q=$db->prepare("SELECT count(*) FROM nobitex_trade_intents WHERE user_id=? AND status IN ('SUBMITTING','UNKNOWN','PROTECTING','TP_CANCELLING')");$q->execute([$user]);if($q->fetchColumn()||!$settings['enabled'])continue;
      $q=$db->prepare('SELECT a.* FROM alerts a JOIN alert_owners o ON o.alert_id=a.id WHERE o.user_id=? AND a.id>? AND a.created>=? AND NOT EXISTS(SELECT 1 FROM nobitex_trade_intents t WHERE t.user_id=? AND t.alert_id=a.id) ORDER BY a.id DESC LIMIT 10');$q->execute([$user,$settings['start_alert'],$now-120,$user]);
      foreach($q->fetchAll(PDO::FETCH_ASSOC) as $alert){
-      $payload=json_decode($alert['payload'],true);if(($payload['exchange']??'')!=='nobitex'||!isset($payload['trade'])||!in_array($payload['type']??'signal',['signal','confirmed'],true)||!is_numeric($payload['event_time']??null)||$payload['event_time']<$now-180||$payload['event_time']>$now+5)continue;
+      $payload=json_decode($alert['payload'],true);if(!in_array($payload['exchange']??'',['nobitex','binance'],true)||!isset($payload['trade'])||!in_array($payload['type']??'signal',['signal','confirmed'],true)||!is_numeric($payload['event_time']??null)||$payload['event_time']<$now-180||$payload['event_time']>$now+5)continue;
+      $guard=EntryPriceGuard::alert($payload);if(!$guard['eligible']){self::skipAlert($db,$user,$alert,$payload,$guard,EntryPriceGuard::message($guard));$checked++;continue;}
       $p=NobitexTrading::plan($payload,self::budget($api),(float)$settings['allocation_pct'],(int)$settings['leverage'],'collateral');
+      $p['source_exchange']=$payload['exchange'];$p['execution_exchange']='nobitex';$p['signal_price']=$payload['price'];$p['entry_guard']=$guard;
       if(!NobitexTrading::reserve($db,$user,(int)$alert['id'],$p['symbol'],$p))continue;
       $q2=$db->prepare('SELECT * FROM nobitex_trade_intents WHERE user_id=? AND alert_id=?');$q2->execute([$user,$alert['id']]);$row=$q2->fetch(PDO::FETCH_ASSOC);self::advance($db,$row,$api,$now);$checked++;break;
      }

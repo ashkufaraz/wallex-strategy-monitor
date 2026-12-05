@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/EntryPriceGuard.php';
 
 // Private trading credentials never enter the public market-data provider.
 final class NobitexTrading {
@@ -36,7 +37,7 @@ final class NobitexTrading {
   $q=$db->prepare('SELECT checked,available_usdt FROM nobitex_trading_verified WHERE user_id=? AND fingerprint=?');$q->execute([$user,hash('sha256',(string)($r['credentials']??''))]);$verified=$q->fetch(PDO::FETCH_ASSOC)?:[];
   $has=!empty($r['credentials']);$sodium=function_exists('sodium_crypto_secretbox');$recent=!empty($control['last_checked'])&&time()-(int)$control['last_checked']<=90;$connection=!empty($verified['checked'])&&time()-(int)$verified['checked']<=3600;
   $blockers=[];if(!$has)$blockers[]='ابتدا API Key و Secret Key را ذخیره کنید.';if(!$sodium)$blockers[]='افزونه رمزنگاری sodium روی سرور فعال نیست.';if(!$connection)$blockers[]='آزمایش اتصال موفق برای کلید ذخیره‌شده لازم است.';if(!$recent)$blockers[]='زمان‌بند معاملات هنوز این حساب را در ۹۰ ثانیه اخیر بررسی نکرده است.';
-  return ['allocation_pct'=>(float)($r['allocation_pct']??5),'leverage'=>(int)($r['leverage']??1),'has_credentials'=>$has,'enabled'=>(bool)($control['enabled']??false),'last_checked'=>(int)($control['last_checked']??0),'scheduler_recent'=>$recent,'connection_verified'=>$connection,'verified_at'=>(int)($verified['checked']??0),'available_margin_usdt'=>isset($verified['available_usdt'])?(float)$verified['available_usdt']:null,'can_enable'=>!$blockers,'activation_blockers'=>$blockers,'error'=>$control['error']??null,'basis'=>'collateral','exit_policy'=>'EXCHANGE_OCO','intents'=>$intents,'sodium_available'=>$sodium];
+  return ['allocation_pct'=>(float)($r['allocation_pct']??5),'leverage'=>(int)($r['leverage']??1),'has_credentials'=>$has,'enabled'=>(bool)($control['enabled']??false),'last_checked'=>(int)($control['last_checked']??0),'scheduler_recent'=>$recent,'connection_verified'=>$connection,'verified_at'=>(int)($verified['checked']??0),'available_margin_usdt'=>isset($verified['available_usdt'])?(float)$verified['available_usdt']:null,'can_enable'=>!$blockers,'activation_blockers'=>$blockers,'error'=>$control['error']??null,'basis'=>'collateral','exit_policy'=>'EXCHANGE_OCO','source_exchanges'=>['nobitex','binance'],'execution_exchange'=>'nobitex','max_entry_gap_pct'=>EntryPriceGuard::MAX_GAP_PCT,'intents'=>$intents,'sodium_available'=>$sodium];
  }
  static function verify(PDO $db,int $user,?NobitexPrivateClient $api=null):array {
   self::migrate($db);$q=$db->prepare('SELECT credentials FROM nobitex_trading_settings WHERE user_id=?');$q->execute([$user]);$cipher=$q->fetchColumn();if(!$cipher)throw new RuntimeException('ابتدا کلیدهای نوبیتکس را ذخیره کنید.');
@@ -84,7 +85,7 @@ final class NobitexTrading {
   return ['Nobitex-Key: '.$public,'Nobitex-Signature: '.strtr(base64_encode($signature),'+/','-_'),'Nobitex-Timestamp: '.$timestamp,'Content-Type: application/json'];
  }
  static function plan(array $alert,float $available,float $pct,int $leverage,string $basis):array {
-  if(($alert['exchange']??'')!=='nobitex'||!in_array($alert['action']??'',['LONG','SHORT'],true)||!in_array($alert['type']??'signal',['signal','confirmed'],true))throw new InvalidArgumentException('Only confirmed Nobitex strategy entry alerts are eligible');
+  if(!in_array($alert['exchange']??'',['nobitex','binance'],true)||!in_array($alert['action']??'',['LONG','SHORT'],true)||!in_array($alert['type']??'signal',['signal','confirmed'],true))throw new InvalidArgumentException('Only confirmed Nobitex or Binance strategy entry alerts are eligible for Nobitex execution');
   if(!preg_match('/^[A-Z0-9]+USDT$/D',$alert['symbol']??''))throw new InvalidArgumentException('Only USDT markets are supported');
   $trade=$alert['trade']??[];$entry=$trade['entry']['price']??$trade['entry']['reference_price']??null;$stop=$trade['stop_loss']??null;$target=$trade['take_profits'][0]??null;
   foreach([$available,$pct,$entry,$stop,$target] as $v)if(!is_numeric($v)||!is_finite((float)$v)||$v<=0)throw new InvalidArgumentException('Balance and all three order prices must be positive finite values');
