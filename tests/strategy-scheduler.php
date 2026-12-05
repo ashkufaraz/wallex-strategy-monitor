@@ -29,4 +29,7 @@ $s['name']='Updated publicly';$c=StrategyScheduler::publicUpload($db,['strategy'
 $d=StrategyScheduler::publicUpload($db,['strategy'=>$s],$now,$market);sc($d['replayed']&&$d['version']===$c['version'],'Public update retries do not restart monitoring');
 $s['id']='bad-public';unset($s['stages']);denied(fn()=>StrategyScheduler::publicUpload($db,$s,$now,$market));
 sc(StrategyScheduler::publicView($db)['service']==='strategy-upload','GET identifies the upload service instead of public panel data');
+$s=json_decode(file_get_contents(dirname(__DIR__).'/example-btc-short.json'),true,64,JSON_THROW_ON_ERROR);$s['id']='public-without-market';$s['exchange']='nobitex';
+MarketData::$factory=static function(){throw new RuntimeException('Market quota exhausted');};
+$offline=StrategyScheduler::publicUpload($db,$s,$now);sc($offline['id']===$s['id'],'Public upload succeeds even when the exchange quota is exhausted');
 echo "Strategy scheduler authentication, ownership, expiration, version checks, atomic replay and revocation passed. No exchange requests sent.\n";

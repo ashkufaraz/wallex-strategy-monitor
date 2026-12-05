@@ -12,7 +12,9 @@ final class StrategyScheduler {
   $identity=self::publicIdentity($db);
   if(isset($input['strategy_version']))$input=['strategy'=>$input];
   if(!array_key_exists('request_id',$input))$input['request_id']='auto-'.hash('sha256',encode($input));
-  return self::upload($db,$identity,$input,$now,$marketCheck)+['owner'=>['id'=>$identity['user_id'],'name'=>$identity['name']]];
+  // Uploading valid JSON must not depend on exchange availability or quote quota.
+  // The monitoring/execution pipeline checks the actual market before acting.
+  return self::upload($db,$identity,$input,$now,$marketCheck??static function(array $strategy):void {})+['owner'=>['id'=>$identity['user_id'],'name'=>$identity['name']]];
  }
  static function publicView(PDO $db):array {
   $identity=self::publicIdentity($db);return ['ok'=>true,'service'=>'strategy-upload','authentication'=>'none','interval_seconds'=>3600,'owner'=>['id'=>$identity['user_id'],'name'=>$identity['name']],'strategies'=>self::strategies($db,$identity['user_id'])];
