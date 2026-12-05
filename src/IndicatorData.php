@@ -107,8 +107,8 @@ final class IndicatorData {
     $bars=array_slice(array_values($histories[$c['timeframe']]),-Indicators::needed($c));
     $row['zero_trade_intervals']=count(array_filter($bars,fn($bar)=>isset($bar['continuity'])));
     $row['history_policy']=$this->api instanceof NobitexMarketDataProvider?'native_nobitex_no_fill':($this->api instanceof BinanceMarketDataProvider?'native_binance':'last_traded_close_for_empty_intervals');
-    $key=implode(':',[$this->api instanceof BinanceMarketDataProvider?'binance_spot:v1':'v3_continuous',$s['symbol'],$c['timeframe'],$c['indicator'],$c['period'],$c['metric'],$end]);
-    $v=$this->cached($key,$now,fn()=>Indicators::value($c['indicator'],$c['period'],$c['metric'],$bars));
+    $key=implode(':',[$this->api instanceof BinanceMarketDataProvider?'binance_spot:v1':'v3_continuous',$s['symbol'],$c['timeframe'],$c['indicator'],$c['period'],$c['metric'],$end,$c['fast_period']??12,$c['signal_period']??9]);
+    $v=$this->cached($key,$now,fn()=>Indicators::value($c['indicator'],$c['period'],$c['metric'],$bars,$c));
     $row['observed']=$v;$row['status']=Indicators::passes($v,$c)?'PASS':'FAIL';
    }catch(Throwable $e){$row['error']=$e->getMessage();}
    $results[]=$row;

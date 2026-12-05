@@ -20,6 +20,7 @@ jobs:
       - name: Run PHP and interface tests
         run: |
           php tests/all.php
+          php tests/macd.php
           php tests/nobitex-trading.php
           php tests/nobitex-auto-trader.php
           php tests/nobitex-oco.php
