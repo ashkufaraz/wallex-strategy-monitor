@@ -22,6 +22,7 @@ require_once __DIR__.'/SmsFallback.php';
 require_once __DIR__.'/MobileAlerts.php';
 require_once __DIR__.'/ScannerService.php';
 require_once __DIR__.'/StrategyStore.php';
+require_once __DIR__.'/StrategyScheduler.php';
 require_once __DIR__.'/StrategyOutcomes.php';
 require_once __DIR__.'/NobitexTrading.php';
 require_once __DIR__.'/NobitexAutoTrader.php';

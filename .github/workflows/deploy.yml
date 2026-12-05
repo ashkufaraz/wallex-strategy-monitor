@@ -22,6 +22,8 @@ jobs:
           php tests/all.php
           php tests/nobitex-trading.php
           php tests/nobitex-auto-trader.php
+          php tests/strategy-scheduler.php
+          python3 tests/public-strategy-upload.py
           python3 tools/scanner-audit.py --output reports/scanner-audit-ci
           python3 tools/scanner-readiness-tests.py
           python3 tools/pattern-tests.py

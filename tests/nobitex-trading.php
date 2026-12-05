@@ -24,3 +24,8 @@ $db->exec('INSERT INTO alerts VALUES(99)');$db->prepare('UPDATE nobitex_trading_
 NobitexTrading::save($db,3,['enabled'=>true,'acknowledge_server_tp'=>true]);nt((int)$db->query('SELECT start_alert FROM nobitex_trading_control WHERE user_id=3')->fetchColumn()===99);
 nt(NobitexTrading::reserve($db,3,100,'BTCUSDT',[]));$blocked=false;try{NobitexTrading::save($db,3,['remove_credentials'=>true]);}catch(InvalidArgumentException $e){$blocked=true;}nt($blocked);
 echo "Encrypted storage, fresh activation, historical cutoff and active-key removal checks passed.\n";
+$saved=NobitexTrading::save($db,4,['public_key'=>'test-public','private_key'=>base64_encode($seed),'enabled'=>true,'save_only'=>true]);nt($saved['has_credentials']&&!$saved['enabled']);
+$bad=$alert;$bad['trade']['stop_loss_limit_price']=90;$p=NobitexTrading::plan($bad,1000,5,1,'collateral');nt($p['stop_loss_limit_price']===90.0&&$p['collateral']===50.0);
+$bad['trade']['stop_loss_limit_price']=91;$blocked=false;try{NobitexTrading::plan($bad,1000,5,1,'collateral');}catch(InvalidArgumentException $e){$blocked=true;}nt($blocked);
+$bad=$alert;$bad['action']='SHORT';$bad['trade']=['entry'=>['price'=>100],'stop_loss'=>110,'stop_loss_limit_price'=>110,'take_profits'=>[80]];nt(NobitexTrading::plan($bad,1000,5,1,'collateral')['stop_loss_limit_price']===110.0);
+echo "Saving before scheduler startup and long/short stop limit validation passed.\n";

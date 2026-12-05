@@ -51,7 +51,8 @@ final class NobitexTrading {
    $seed=base64_decode(strtr($private,'-_','+/'),true);if($seed===false||strlen($seed)!==32)throw new InvalidArgumentException('Private key must be a URL-safe Base64 Ed25519 seed (32 bytes)');
    $cipher=self::seal(['public_key'=>$public,'private_key'=>$private]);
   }
-  $enabled=($input['enabled']??false)===true;
+  // Persist credentials independently of the live-entry activation checks.
+  $enabled=empty($input['save_only'])&&($input['enabled']??false)===true;
   if($enabled&&(!$cipher||($input['acknowledge_server_tp']??false)!==true))throw new InvalidArgumentException('Credentials and acknowledgement of server-managed take profit are required');
   if($enabled){
    $q=$db->prepare('SELECT last_checked FROM nobitex_trading_control WHERE user_id=?');$q->execute([$user]);if(time()-(int)$q->fetchColumn()>90)throw new InvalidArgumentException('Trading scheduler has not checked this account in the last 90 seconds');
@@ -78,8 +79,10 @@ final class NobitexTrading {
   foreach([$available,$pct,$entry,$stop,$target] as $v)if(!is_numeric($v)||!is_finite((float)$v)||$v<=0)throw new InvalidArgumentException('Balance and all three order prices must be positive finite values');
   if($pct>100||$leverage<1||$leverage>10||!in_array($basis,['collateral','notional'],true))throw new InvalidArgumentException('Invalid sizing policy');
   $long=$alert['action']==='LONG';if(!($long?($stop<$entry&&$entry<$target):($target<$entry&&$entry<$stop)))throw new InvalidArgumentException('Entry must be between stop loss and take profit');
+  $limit=$trade['stop_loss_limit_price']??null;
+  if($limit!==null&&(!is_numeric($limit)||!is_finite((float)$limit)||$limit<=0||($long?$limit>$stop:$limit<$stop)))throw new InvalidArgumentException('Invalid stop loss limit price');
   $budget=$available*$pct/100;$notional=$basis==='collateral'?$budget*$leverage:$budget;
-  return ['symbol'=>$alert['symbol'],'side'=>$long?'buy':'sell','entry'=>(float)$entry,'stop_loss'=>(float)$stop,'take_profit'=>(float)$target,'allocation_pct'=>$pct,'leverage'=>$leverage,'basis'=>$basis,'collateral'=>$notional/$leverage,'notional'=>$notional,'unrounded_amount'=>$notional/$entry,'status'=>'DRAFT_REQUIRES_MARKET_LIMITS_AND_EXCHANGE_POSITION_CHECK'];
+  return ['symbol'=>$alert['symbol'],'side'=>$long?'buy':'sell','entry'=>(float)$entry,'stop_loss'=>(float)$stop,'stop_loss_limit_price'=>$limit===null?null:(float)$limit,'take_profit'=>(float)$target,'allocation_pct'=>$pct,'leverage'=>$leverage,'basis'=>$basis,'collateral'=>$notional/$leverage,'notional'=>$notional,'unrounded_amount'=>$notional/$entry,'status'=>'DRAFT_REQUIRES_MARKET_LIMITS_AND_EXCHANGE_POSITION_CHECK'];
  }
  static function reserve(PDO $db,int $user,int $alert,string $symbol,array $plan):bool {
   self::migrate($db);$q=$db->prepare("INSERT OR IGNORE INTO nobitex_trade_intents(user_id,alert_id,symbol,status,payload,created) VALUES(?,?,?,'RESERVED',?,?)");$q->execute([$user,$alert,$symbol,json_encode($plan,JSON_THROW_ON_ERROR),time()]);return $q->rowCount()===1;

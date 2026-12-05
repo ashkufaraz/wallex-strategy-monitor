@@ -1,0 +1,147 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Strategy Scheduler",
+    "version": "1.0.0",
+    "description": "Public strategy upload without authentication. All uploads are assigned to the designated site owner. Same JSON validation as manual uploads."
+  },
+  "servers": [
+    {
+      "url": "https://ashkufaraz.ir/public"
+    }
+  ],
+  "security": [],
+  "paths": {
+    "/strategy-upload.php": {
+      "get": {
+        "operationId": "listOwnedStrategies",
+        "summary": "Read API identity, default owner and available strategies without a token",
+        "responses": {
+          "200": {
+            "description": "Owned strategies with id, version and full strategy JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "interval_seconds": {
+                      "type": "integer"
+                    },
+                    "strategies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "strategy": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadStrategy",
+        "summary": "Save and activate a validated strategy for monitoring",
+        "description": "No login, token or API rate limit. Upload JSON is assigned to سیدمجتبی اشکوفراز. Use the same request_id and payload when retrying. expected_version and request_id are optional. Without expected_version, the current owner strategy with the same ID is updated. Raw complete strategy JSON is also accepted. This call starts strategy monitoring; it does not directly submit an order or create an hourly scheduled task.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "strategy"
+                ],
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,100}$",
+                    "description": "Optional unique ID; generated from payload when omitted. Reusing the same payload replays its saved result."
+                  },
+                  "expected_version": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Optional concurrency check. Omit to use the current version."
+                  },
+                  "strategy": {
+                    "type": "object",
+                    "description": "Complete strategy JSON matching strategy-json-guide-fa.md, including exchange, stages, invalidation and optional trade plan.",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved id and version; replayed true on an identical retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "exchange": {
+                      "type": "string"
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    },
+                    "created_new_instance": {
+                      "type": "boolean"
+                    },
+                    "preserved_strategy_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid strategy or market validation failed"
+          },
+          "409": {
+            "description": "Ownership/version conflict or request_id reused with a different payload"
+          },
+          "413": {
+            "description": "Body exceeds 100000 bytes"
+          },
+          "503": {
+            "description": "Busy; retry the identical request"
+          }
+        }
+      }
+    }
+  }
+}

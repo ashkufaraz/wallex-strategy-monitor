@@ -51,13 +51,14 @@ final class Strategy {
  }
  static function trade(mixed $t,string $action):void {
  if(!is_array($t)) throw new InvalidArgumentException('trade must be an object');
- self::keys($t,['entry','stop_loss','take_profits'],['quantity','leverage','notes']);
+ self::keys($t,['entry','stop_loss','take_profits'],['quantity','leverage','notes','stop_loss_limit_price']);
  if(!is_array($t['entry'])) throw new InvalidArgumentException('Invalid trade.entry');
  $entry=$t['entry'];self::keys($entry,['type'],['price']);
  if(!in_array($entry['type'],['MARKET','LIMIT'],true)) throw new InvalidArgumentException('Entry type must be MARKET or LIMIT');
  if($entry['type']==='LIMIT') {if(!array_key_exists('price',$entry)) throw new InvalidArgumentException('LIMIT requires entry.price');self::positive($entry['price']);}
  elseif(array_key_exists('price',$entry)) throw new InvalidArgumentException('MARKET uses the observed signal price; omit entry.price');
  self::positive($t['stop_loss']);
+ if(array_key_exists('stop_loss_limit_price',$t)){self::positive($t['stop_loss_limit_price']);if($action==='LONG'?$t['stop_loss_limit_price']>$t['stop_loss']:$t['stop_loss_limit_price']<$t['stop_loss'])throw new InvalidArgumentException('Stop limit price must be at or beyond the trigger in the exit direction');}
  if(!is_array($t['take_profits'])||!array_is_list($t['take_profits'])||count($t['take_profits'])<1||count($t['take_profits'])>10) throw new InvalidArgumentException('Provide 1..10 take_profits');
  $previous=$entry['price']??$t['stop_loss'];
  if(isset($entry['price']) && ($action==='LONG'?$t['stop_loss']>=$previous:$t['stop_loss']<=$previous)) throw new InvalidArgumentException('Stop loss is on the wrong side of entry');

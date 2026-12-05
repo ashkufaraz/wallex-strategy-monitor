@@ -47,6 +47,10 @@ ac(NobitexAutoTrader::closeAmount(['side'=>'sell','liability'=>'0.0100000001'])=
 ac(NobitexAutoTrader::closeAmount(['side'=>'buy','totalAsset'=>'1000','liability'=>'0.01'])==='0.01','long exit uses exact net base liability instead of quote-valued totalAsset');
 $denied=false;try{$never->call('POST','/users/wallets/withdraw',[]);}catch(RuntimeException $e){$denied=true;}ac($denied&&$n===0,'private client cannot call withdrawal endpoints');
 echo "Auto-trading lifecycle tests passed; no real orders were sent.\n";
+[$db,$row]=fixture();$p=json_decode($row['payload'],true);$p['stop_loss_limit_price']=$p['stop_loss'];$native=[];
+$limitApi=api(function($method,$path,$body)use(&$native){$native=$body;return ['status'=>'ok','order'=>['id'=>71]];});
+NobitexAutoTrader::protection($db,$row,$p,$limitApi,['id'=>9,'liability'=>'0.5000000001']);
+ac($native['execution']==='stop_limit'&&$native['price']===$native['stopPrice']&&$native['amount']==='0.5000000001'&&$row['status']==='PROTECTED','equal stop trigger and limit price protect exact actual position amount');
 [$db,$row]=fixture();$p=json_decode($row['payload'],true);$p['submitted_at']=1000;$p['entry_order_id']=10;NobitexAutoTrader::persist($db,$row,$p,'ENTRY_PENDING');$cancel=false;$stopAmount=null;
 $partial=api(function($method,$path,$body)use(&$cancel,&$stopAmount){
  if($path==='/market/orders/status')return ['status'=>'ok','order'=>['status'=>$cancel?'Canceled':'Active','matchedAmount'=>'0.5']];

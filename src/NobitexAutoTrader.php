@@ -36,6 +36,7 @@ final class NobitexAutoTrader {
   $entry=round($p['entry']/$priceStep)*$priceStep;$stop=round($p['stop_loss']/$priceStep)*$priceStep;$target=round($p['take_profit']/$priceStep)*$priceStep;
   if($amount<=0||$amount*$entry<$min||$amount*$entry>$p['notional']+1e-8)throw new RuntimeException('Rounded order violates allocation or market minimum');
   if(!($p['side']==='buy'?($stop<$entry&&$entry<$target):($target<$entry&&$entry<$stop)))throw new RuntimeException('Rounded protective prices invalid');
+  if(isset($p['stop_loss_limit_price'])){$limit=round($p['stop_loss_limit_price']/$priceStep)*$priceStep;if($limit<=0||($p['side']==='buy'?$limit>$stop:$limit<$stop))throw new RuntimeException('Rounded stop limit price invalid');$p['stop_loss_limit_price']=$limit;}
   $p['amount']=self::decimal($amount);$p['entry']=$entry;$p['stop_loss']=$stop;$p['take_profit']=$target;return $p;
  }
  static function submit(PDO $db,array &$row,NobitexPrivateClient $api,int $now):void {
@@ -57,7 +58,8 @@ final class NobitexAutoTrader {
  }
  static function protection(PDO $db,array &$row,array &$p,NobitexPrivateClient $api,array $position):void {
   $amount=self::closeAmount($position);$p['position_id']=(int)$position['id'];$p['stop_client_id']='wm-s-'.$row['user_id'].'-'.$row['alert_id'];
-  try{$d=self::write($db,$row,$p,$api,'/positions/'.$p['position_id'].'/close',['execution'=>'stop_market','amount'=>$amount,'stopPrice'=>self::decimal($p['stop_loss']),'clientOrderId'=>$p['stop_client_id']],'STOP_LOSS');}
+  $body=['execution'=>isset($p['stop_loss_limit_price'])?'stop_limit':'stop_market','amount'=>$amount,'stopPrice'=>self::decimal($p['stop_loss']),'clientOrderId'=>$p['stop_client_id']];if(isset($p['stop_loss_limit_price']))$body['price']=self::decimal($p['stop_loss_limit_price']);
+  try{$d=self::write($db,$row,$p,$api,'/positions/'.$p['position_id'].'/close',$body,'STOP_LOSS');}
   catch(Throwable $e){
    // Only a definitive exchange rejection permits a different exit request.
    // A timeout may mean the stop exists; never blindly create another order.

@@ -35,6 +35,24 @@ close instead. On uncertain transport outcome, never blindly resubmit.
 
 ## Operation
 
+Credential saving is separate from live activation. The Save button uses
+`save_only` and disables new entries without requiring a scheduler heartbeat.
+After saving, test the connection, run the trading scheduler continuously, then
+use the separate activation button. Activation still requires a recent account
+heartbeat, verified credentials and explicit acknowledgement.
+
+The order editor stores entry, first target, stop trigger and optional
+`trade.stop_loss_limit_price` on the strategy for future alerts. With this field,
+the position close uses `stop_limit` with the exact filled position liability;
+without it the existing `stop_market` behavior is preserved. A stop limit may
+trigger without filling. Native stop-limit compatibility has not been verified
+against the live exchange in this change. Take profit remains server managed;
+simultaneous exchange-side bracket/OCO placement is not implemented.
+
+Hourly strategy uploads are public without authentication and use the same strategy
+validation/store as manual uploads, assigned to the designated site owner. See [scheduler API guide](strategy-scheduler-fa.md).
+The trading loop must run continuously even when strategy generation is hourly.
+
 1. Sign in as owner. Save a Nobitex public API key and URL-safe Base64 Ed25519
    private seed with READ and TRADE permissions. Withdrawal permission is unneeded.
 2. Run the connection test (wallet + active positions; no order is submitted).

@@ -29,6 +29,10 @@ def build(destination, hosts, username, password, public_access=False, require_h
     shutil.copy2(ROOT / 'strategy-json-guide-fa.md', destination / 'public' / 'guides' / 'strategy.md')
     shutil.copy2(ROOT / 'docs' / 'live-indicators.md', destination / 'public' / 'guides' / 'indicators.md')
     shutil.copy2(ROOT / 'docs' / 'scanner.md', destination / 'public' / 'guides' / 'scanner.md')
+    shutil.copy2(ROOT / 'docs' / 'strategy-scheduler-fa.md', destination / 'public' / 'guides' / 'strategy-scheduler.md')
+    scheduler_schema = json.loads((ROOT / 'docs' / 'strategy-scheduler-openapi.json').read_text(encoding='utf-8'))
+    scheduler_schema['servers'] = [{'url': ('https' if require_https else 'http') + '://' + hosts[0] + '/public'}]
+    (destination / 'public' / 'guides' / 'strategy-scheduler-openapi.json').write_text(json.dumps(scheduler_schema, ensure_ascii=False, indent=2), encoding='utf-8')
     owner_hash = os.environ.get('OWNER_BOOTSTRAP_HASH', '')
     if owner_hash and not re.fullmatch(r'[a-f0-9]{64}', owner_hash):
         raise ValueError('Invalid OWNER_BOOTSTRAP_HASH')
