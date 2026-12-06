@@ -45,12 +45,25 @@ with sync_playwright() as pw:
     assert not page.locator('#strategyListPanel').evaluate('(d)=>d.open')
     page.locator('#strategyListPanel > summary').click()
     assert page.locator('#strategies').is_visible()
-    assert page.evaluate("document.querySelector('#accountBar').nextElementSibling.tagName==='FOOTER'")
+    assert page.locator('#scannerAdvanced').count()==0
+    assert page.evaluate("document.querySelector('#publicStrategyApiPanel').nextElementSibling.tagName==='FOOTER'")
+    page.locator('#appSettings > details > summary').click()
+    assert page.locator('#appSettings #nobitexTradingForm').count()==1
+    assert page.locator('#appSettings [data-verify]').count()==1
+    assert page.locator('#appSettings [data-activate]').count()==1
+    assert not page.locator('.nt-help').evaluate('(d)=>d.open')
+    page.locator('.nt-help > summary').hover()
+    assert page.locator('.nt-help').evaluate('(d)=>d.open')
+    page.locator('h1').hover()
+    assert not page.locator('.nt-help').evaluate('(d)=>d.open')
     assert page.locator('#health').is_visible()
     response['heartbeat']=__import__('time').time()
     page.evaluate('refresh()')
     page.wait_for_function("document.querySelector('#health').hidden")
-    assert 'Cron' in page.locator('#monitoringNote').inner_text()
+    assert 'Cron' in page.locator('#monitoringNote').text_content()
+    page.locator('#alertHistoryPanel > summary').click()
+    assert not page.locator('#alerts').is_visible()
+    page.locator('#alertHistoryPanel > summary').click()
     assert page.locator('#alerts .detail-indicators').count()==0
     assert 'ChatGPT' in page.locator('#alerts').inner_text()
     assert 'ChatGPT' in page.locator('.strategy-meta').first.inner_text()

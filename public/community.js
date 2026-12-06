@@ -40,7 +40,7 @@
  window.community={render(){
   const user=data.user,identity=user?.id??null;
   smsTest.hidden=!data.can_manage_settings;
-  const accountAnchor=user?main.querySelector('footer'):main.querySelector('header').nextElementSibling;
+  const accountAnchor=main.querySelector('header').nextElementSibling;
   if(accountAnchor!==account&&account.nextElementSibling!==accountAnchor)main.insertBefore(account,accountAnchor);
   if(lastUser!==undefined&&identity!==lastUser){byId('previewBox').replaceChildren();pending=null;editVersion=null;}
   lastUser=identity;

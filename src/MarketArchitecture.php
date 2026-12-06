@@ -25,7 +25,9 @@ final class MarketArchitecture {
  static function config():array {
   if(defined('TEST_MARKET_CONFIG'))return self::validate(TEST_MARKET_CONFIG);
   $path=dirname(__DIR__).'/config/execution-gate.json';
-  return self::validate(is_file($path)?json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR):[]);
+  $c=self::validate(is_file($path)?json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR):[]);
+  if(!defined('TEST_DATABASE'))foreach(['analysis_enabled','enabled','manual_advisory_enabled'] as $key)$c[$key]=false;
+  return $c;
  }
  static function approved(array $c,string $id,string $version):bool{return ($c['approved_strategy_versions'][$id]??null)===$version;}
 }

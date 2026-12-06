@@ -92,6 +92,7 @@ final class ScannerService {
   db()->prepare('DELETE FROM scanner_candle_variants WHERE opened<?')->execute([$oldest-45*86400]);
  }
  static function tick(?Wallex $api=null,?int $at=null,?string $lockPath=null):array {
+  if(!defined('TEST_DATABASE'))return ['status'=>'DISABLED','reason'=>'Legacy scanner and paper trading disabled by owner'];
   if(!defined('TEST_DATABASE')){try{PatternService::tick($api,$at);}catch(Throwable $e){systemLog('warning','pattern.unavailable',$e->getMessage());}}
   $now=$at??time();self::migrate(db());$c=self::config();$row=self::row($c);$state=json_decode($row['state'],true);
   if(!$c['enabled']&&$state['paper']===null)return ['status'=>'DISABLED'];
@@ -108,7 +109,7 @@ final class ScannerService {
    }
   }finally{flock($lock,LOCK_UN);fclose($lock);}
  }
- static function tickAll(?int $at=null,?Closure $factory=null):array {$out=[];foreach(MarketScope::monitoringMarkets() as $scope){try{$out[MarketScope::key($scope)]=MarketScope::run($scope,fn()=>self::tick($factory?$factory($scope['exchange']):MarketData::provider($scope['exchange'],microtime(true)+8),$at));}catch(Throwable $e){$out[MarketScope::key($scope)]=['status'=>'UNAVAILABLE','error'=>$e->getMessage()];}}return $out;}
+ static function tickAll(?int $at=null,?Closure $factory=null):array {if(!defined('TEST_DATABASE'))return ['status'=>'DISABLED'];$out=[];foreach(MarketScope::monitoringMarkets() as $scope){try{$out[MarketScope::key($scope)]=MarketScope::run($scope,fn()=>self::tick($factory?$factory($scope['exchange']):MarketData::provider($scope['exchange'],microtime(true)+8),$at));}catch(Throwable $e){$out[MarketScope::key($scope)]=['status'=>'UNAVAILABLE','error'=>$e->getMessage()];}}return $out;}
  static function viewAll():array {$out=[];foreach(MarketScope::monitoringMarkets() as $scope){try{$out[MarketScope::key($scope)]=MarketScope::run($scope,fn()=>self::view());}catch(Throwable $e){$out[MarketScope::key($scope)]=$scope+['error'=>$e->getMessage()];}}return ['markets'=>$out];}
  static function view():array {
   $c=self::config();$row=self::row($c);$v=ScannerConfig::version($c);$get=function(string $sql)use($v){$q=db()->prepare($sql);$q->execute([$v]);return $q->fetchAll(PDO::FETCH_ASSOC);};

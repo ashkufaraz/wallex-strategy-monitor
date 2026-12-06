@@ -33,7 +33,11 @@
  const logs=document.createElement('details');logs.id='systemLogs';
  logs.innerHTML='<h2>گزارش رویدادهای سیستم</h2><p class="small muted">۳۰۰ رویداد آخر از ۱۰٬۰۰۰ رویداد ذخیره‌شده در سرور؛ پیام‌های مرورگر در همین نشست نگهداری می‌شوند. برای بررسی علت، جزئیات رویداد را باز کنید.</p><div class="row"><label>سطح <select id="logLevel"><option value="">همه موارد</option><option value="error">خطا</option><option value="warning">هشدار</option><option value="success">موفقیت</option><option value="info">اطلاعات</option></select></label><input id="logSearch" type="search" placeholder="جست‌وجوی پیام، شناسه و جزئیات" aria-label="جست‌وجوی لاگ"><span id="logCount" class="muted small"></span></div><div id="logEntries" aria-live="polite"></div>';
  const logTitle=logs.querySelector('h2');const logSummary=document.createElement('summary');logSummary.textContent=logTitle.textContent;logTitle.replaceWith(logSummary);
- main.append(logs,settings);
+ const historyDetails=document.createElement('details');historyDetails.id='alertHistoryPanel';historyDetails.open=true;
+ const historySummary=document.createElement('summary');historySummary.textContent='سوابق هشدار';history.querySelector('h2')?.remove();historyDetails.append(historySummary);while(history.firstChild)historyDetails.append(history.firstChild);history.append(historyDetails);
+ const settingsGroup=document.createElement('section');settingsGroup.id='appSettings';settingsGroup.innerHTML='<details><summary><b>تنظیمات برنامه</b></summary><div data-trading-settings></div><details open><summary>پایش و اعلان‌ها</summary></details></details>';
+ settingsGroup.querySelector('details details').append(settings);window.appSettings=settingsGroup;
+ main.append(logs,settingsGroup);
  const footer=document.createElement('footer');footer.innerHTML='سازنده:  سیدمجتبی اشکوفراز-یزد <span> | </span><a href="mailto:ashkufaraz@gmail.com">ashkufaraz@gmail.com</a><span> | </span><a dir="ltr" href="tel:09135128163">09135128163</a><br><a href="downloads/">دانلود اپ هشدارهای اندروید</a>';main.append(footer);
  window.strategyArchive=false;
  window.updateStrategyCounts=()=>{

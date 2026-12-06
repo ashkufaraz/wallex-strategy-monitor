@@ -42,6 +42,13 @@ with sync_playwright() as pw:
     activate.click();page.wait_for_function("document.querySelector('[data-mode]').textContent.includes('روشن')")
     page.locator('[data-pause]').click();page.wait_for_function("document.querySelector('[data-mode]').textContent.includes('خاموش')")
     assert actions==['nobitex_trading_settings','nobitex_trading_verify','nobitex_trading_activate','nobitex_trading_pause']
+    state['intents']=[dict(id=1,alert_id=1334,symbol='XAUTUSDT',status='SKIPPED',created=1,plan=dict(side='buy',entry=3741.3,take_profit=3749.7,execution_quote=3750.8,reason='Stop or target already crossed before entry')),dict(id=2,alert_id=1335,symbol='XAUTUSDT',status='CANCELLED',created=2,plan=dict(side='buy',entry=3741.3,entry_order_id=7441390633))]
+    page.locator('[data-reload]').click();page.wait_for_selector('.nt-trade')
+    assert page.locator('.nt-blocked').count()==2
+    page.locator('.nt-trade').nth(1).locator('summary').click()
+    assert '7441390633' in page.locator('[data-trades]').inner_text()
+    assert '۱۲۰' in page.locator('[data-trades]').inner_text()
+    assert 'عبور کرده' in page.locator('[data-trades]').inner_text()
     assert not errors,errors
     page.screenshot(path=str(ROOT/'data/nobitex-trading-panel.png'),full_page=True)
     page.set_viewport_size(dict(width=390,height=844))
