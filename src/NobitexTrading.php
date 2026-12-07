@@ -8,6 +8,7 @@ final class NobitexTrading {
   $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trading_settings(user_id INTEGER PRIMARY KEY, allocation_pct REAL NOT NULL DEFAULT 5, leverage INTEGER NOT NULL DEFAULT 1, credentials TEXT, updated INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS nobitex_trade_intents(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,alert_id INTEGER NOT NULL,symbol TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(user_id,alert_id));');
   $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trading_control(user_id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL DEFAULT 0,start_alert INTEGER NOT NULL DEFAULT 0,last_checked INTEGER NOT NULL DEFAULT 0,error TEXT); CREATE INDEX IF NOT EXISTS nobitex_intent_user ON nobitex_trade_intents(user_id,id);');
   $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trading_verified(user_id INTEGER PRIMARY KEY,fingerprint TEXT NOT NULL,checked INTEGER NOT NULL)');
+  $db->exec('CREATE TABLE IF NOT EXISTS nobitex_trade_presentation(intent_id INTEGER PRIMARY KEY,archived INTEGER NOT NULL DEFAULT 0,deleted INTEGER NOT NULL DEFAULT 0)');
   $columns=$db->query('PRAGMA table_info(nobitex_trading_verified)')->fetchAll(PDO::FETCH_COLUMN,1);if(!in_array('available_usdt',$columns,true))$db->exec('ALTER TABLE nobitex_trading_verified ADD COLUMN available_usdt REAL');
   // All nonterminal states, including uncertain requests, reserve their symbol.
   $db->exec("CREATE UNIQUE INDEX IF NOT EXISTS nobitex_one_symbol_v2 ON nobitex_trade_intents(user_id,symbol) WHERE status NOT IN ('CLOSED','CANCELLED','SKIPPED','REJECTED')");
@@ -19,6 +20,15 @@ final class NobitexTrading {
    if($f){try{if(fwrite($f,random_bytes(32))!==32)throw new RuntimeException('Cannot persist encryption key');fflush($f);}finally{fclose($f);}@chmod($path,0600);}
   }
   $key=@file_get_contents($path);if(!is_string($key)||strlen($key)!==32)throw new RuntimeException('Trading encryption key unavailable');return $key;
+ }
+ static function historyAction(PDO $db,int $user,int $id,string $operation):void {
+  self::migrate($db);if($id<1||!in_array($operation,['archive','restore','delete'],true))throw new InvalidArgumentException('درخواست مدیریت سابقه معتبر نیست.');
+  $terminal="status IN ('CLOSED','CANCELLED','SKIPPED','REJECTED')";
+  $sql="INSERT INTO nobitex_trade_presentation(intent_id,archived,deleted) SELECT id,?,? FROM nobitex_trade_intents WHERE id=? AND user_id=? AND NOT EXISTS(SELECT 1 FROM nobitex_trade_presentation p WHERE p.intent_id=id AND p.deleted=1)";
+  if($operation==='delete')$sql.=' AND '.$terminal;
+  $sql.=' ON CONFLICT(intent_id) DO UPDATE SET archived=excluded.archived,deleted=excluded.deleted';
+  $q=$db->prepare($sql);$q->execute([(int)($operation==='archive'),(int)($operation==='delete'),$id,$user]);
+  if(!$q->rowCount())throw new InvalidArgumentException('سابقه در دسترس نیست یا معامله هنوز باز / حل‌نشده است؛ حذف آن مجاز نیست.');
  }
  static function seal(array $credentials):string {
   if(!function_exists('sodium_crypto_secretbox'))throw new RuntimeException('PHP sodium extension is required for encrypted API credentials');
@@ -33,7 +43,9 @@ final class NobitexTrading {
  static function view(PDO $db,int $user):array {
   self::migrate($db);$q=$db->prepare('SELECT allocation_pct,leverage,credentials FROM nobitex_trading_settings WHERE user_id=?');$q->execute([$user]);$r=$q->fetch(PDO::FETCH_ASSOC);
   $q=$db->prepare('SELECT * FROM nobitex_trading_control WHERE user_id=?');$q->execute([$user]);$control=$q->fetch(PDO::FETCH_ASSOC)?:[];
-  $q=$db->prepare('SELECT id,alert_id,symbol,status,payload,created FROM nobitex_trade_intents WHERE user_id=? ORDER BY id DESC LIMIT 50');$q->execute([$user]);$intents=$q->fetchAll(PDO::FETCH_ASSOC);foreach($intents as &$intent)$intent['plan']=json_decode($intent['payload'],true);unset($intent);foreach($intents as &$intent)unset($intent['payload']);unset($intent);
+  $intents=[];
+  foreach([0,1] as $archived){$q=$db->prepare('SELECT t.id,t.alert_id,t.symbol,t.status,t.payload,t.created FROM nobitex_trade_intents t LEFT JOIN nobitex_trade_presentation p ON p.intent_id=t.id WHERE t.user_id=? AND coalesce(p.deleted,0)=0 AND coalesce(p.archived,0)=CAST(? AS INTEGER) ORDER BY t.id DESC LIMIT 50');$q->execute([$user,$archived]);foreach($q->fetchAll(PDO::FETCH_ASSOC) as $intent){$intent['plan']=json_decode($intent['payload'],true);unset($intent['payload']);$intent['archived']=(bool)$archived;$intent['can_delete']=in_array($intent['status'],['CLOSED','CANCELLED','SKIPPED','REJECTED'],true);$intents[]=$intent;}}
+
   $q=$db->prepare('SELECT checked,available_usdt FROM nobitex_trading_verified WHERE user_id=? AND fingerprint=?');$q->execute([$user,hash('sha256',(string)($r['credentials']??''))]);$verified=$q->fetch(PDO::FETCH_ASSOC)?:[];
   $has=!empty($r['credentials']);$sodium=function_exists('sodium_crypto_secretbox');$recent=!empty($control['last_checked'])&&time()-(int)$control['last_checked']<=90;$connection=!empty($verified['checked'])&&time()-(int)$verified['checked']<=3600;
   $blockers=[];if(!$has)$blockers[]='ابتدا API Key و Secret Key را ذخیره کنید.';if(!$sodium)$blockers[]='افزونه رمزنگاری sodium روی سرور فعال نیست.';if(!$connection)$blockers[]='آزمایش اتصال موفق برای کلید ذخیره‌شده لازم است.';if(!$recent)$blockers[]='زمان‌بند معاملات هنوز این حساب را در ۹۰ ثانیه اخیر بررسی نکرده است.';

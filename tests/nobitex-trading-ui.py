@@ -24,6 +24,10 @@ with sync_playwright() as pw:
                 elif body['action']=='nobitex_trading_activate':
                     assert body['acknowledge_native_oco'];state['enabled']=True
                 elif body['action']=='nobitex_trading_pause':state['enabled']=False
+                elif body['action']=='nobitex_trade_history':
+                    for item in state['intents']:
+                        if item['id']==body['id']:item['archived']=body['operation']=='archive'
+                    if body['operation']=='delete':state['intents']=[t for t in state['intents'] if t['id']!=body['id']]
                 else:raise AssertionError(body['action'])
                 r.fulfill(json={'ok':True,'settings':dict(state)});return
             r.fulfill(json=dict(state));return
@@ -49,6 +53,17 @@ with sync_playwright() as pw:
     assert '7441390633' in page.locator('[data-trades]').inner_text()
     assert '۱۲۰' in page.locator('[data-trades]').inner_text()
     assert 'عبور کرده' in page.locator('[data-trades]').inner_text()
+    page.locator('[data-history-action=archive]').first.click()
+    page.wait_for_function("document.querySelectorAll('.nt-trade').length===1")
+    page.locator('[data-history-tab=archive]').click()
+    assert page.locator('[data-history-action=restore]').count()==1
+    page.locator('[data-history-action=restore]').click()
+    page.wait_for_function("document.querySelectorAll('.nt-trade').length===0")
+    page.locator('[data-history-tab=current]').click()
+    assert page.locator('.nt-trade').count()==2
+    page.once('dialog',lambda dialog:dialog.accept())
+    page.locator('[data-history-action=delete]').first.click()
+    page.wait_for_function("document.querySelectorAll('.nt-trade').length===1")
     assert not errors,errors
     page.screenshot(path=str(ROOT/'data/nobitex-trading-panel.png'),full_page=True)
     page.set_viewport_size(dict(width=390,height=844))
