@@ -22,7 +22,18 @@ final class NobitexTrading {
   $key=@file_get_contents($path);if(!is_string($key)||strlen($key)!==32)throw new RuntimeException('Trading encryption key unavailable');return $key;
  }
  static function historyAction(PDO $db,int $user,int $id,string $operation):void {
+  $lock=fopen(dirname(__DIR__).'/data/nobitex-trading.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);throw new RuntimeException('Trading check is in progress; retry saving shortly');}
+  try{self::historyActionLocked($db,$user,$id,$operation);}finally{flock($lock,LOCK_UN);fclose($lock);}
+ }
+ private static function historyActionLocked(PDO $db,int $user,int $id,string $operation):void {
   self::migrate($db);if($id<1||!in_array($operation,['archive','restore','delete'],true))throw new InvalidArgumentException('درخواست مدیریت سابقه معتبر نیست.');
+  $q=$db->prepare('SELECT t.* FROM nobitex_trade_intents t LEFT JOIN nobitex_trade_presentation p ON p.intent_id=t.id WHERE t.id=? AND t.user_id=? AND coalesce(p.deleted,0)=0');$q->execute([$id,$user]);$row=$q->fetch(PDO::FETCH_ASSOC);
+  if(!$row)throw new InvalidArgumentException('سابقه در دسترس نیست.');
+  $payload=json_decode($row['payload'],true);
+  if($operation==='restore'&&!empty($payload['archive_requested_at'])&&!in_array($row['status'],['CLOSED','CANCELLED','SKIPPED','REJECTED'],true))throw new InvalidArgumentException('بستن معامله برای بایگانی در حال انجام است.');
+  if($operation==='archive'&&!in_array($row['status'],['CLOSED','CANCELLED','SKIPPED','REJECTED'],true)){
+   require_once __DIR__.'/NobitexAutoTrader.php';NobitexArchive::request($db,$row);return;
+  }
   $terminal="status IN ('CLOSED','CANCELLED','SKIPPED','REJECTED')";
   $sql="INSERT INTO nobitex_trade_presentation(intent_id,archived,deleted) SELECT id,?,? FROM nobitex_trade_intents WHERE id=? AND user_id=? AND NOT EXISTS(SELECT 1 FROM nobitex_trade_presentation p WHERE p.intent_id=id AND p.deleted=1)";
   if($operation==='delete')$sql.=' AND '.$terminal;
@@ -48,8 +59,10 @@ final class NobitexTrading {
 
   $q=$db->prepare('SELECT checked,available_usdt FROM nobitex_trading_verified WHERE user_id=? AND fingerprint=?');$q->execute([$user,hash('sha256',(string)($r['credentials']??''))]);$verified=$q->fetch(PDO::FETCH_ASSOC)?:[];
   $has=!empty($r['credentials']);$sodium=function_exists('sodium_crypto_secretbox');$recent=!empty($control['last_checked'])&&time()-(int)$control['last_checked']<=90;$connection=!empty($verified['checked'])&&time()-(int)$verified['checked']<=3600;
+  $q=$db->prepare("SELECT id,alert_id,status,payload FROM nobitex_trade_intents WHERE user_id=? AND status IN ('SUBMITTING','UNKNOWN','PROTECTING','TP_CANCELLING','ARCHIVE_CLOSING') ORDER BY id");$q->execute([$user]);$executionBlockers=$q->fetchAll(PDO::FETCH_ASSOC);
+  $executionMessage=null;if($executionBlockers){$b=$executionBlockers[0];$bp=json_decode($b['payload'],true);$executionMessage=!empty($bp['archive_requested_at'])?'بستن معامله و لغو سفارش‌ها برای بایگانی در حال پیگیری است؛ ورود جدید پس از تأیید نوبیتکس آزاد می‌شود.':'ورود خودکار به علت معاملهٔ حل‌نشدهٔ #'.$b['id'].' (هشدار #'.$b['alert_id'].') متوقف است؛ برای بستن و رفع مسدودی، «بستن و بایگانی» را بزنید.';}
   $blockers=[];if(!$has)$blockers[]='ابتدا API Key و Secret Key را ذخیره کنید.';if(!$sodium)$blockers[]='افزونه رمزنگاری sodium روی سرور فعال نیست.';if(!$connection)$blockers[]='آزمایش اتصال موفق برای کلید ذخیره‌شده لازم است.';if(!$recent)$blockers[]='زمان‌بند معاملات هنوز این حساب را در ۹۰ ثانیه اخیر بررسی نکرده است.';
-  return ['allocation_pct'=>(float)($r['allocation_pct']??5),'leverage'=>(int)($r['leverage']??1),'has_credentials'=>$has,'enabled'=>(bool)($control['enabled']??false),'last_checked'=>(int)($control['last_checked']??0),'scheduler_recent'=>$recent,'connection_verified'=>$connection,'verified_at'=>(int)($verified['checked']??0),'available_margin_usdt'=>isset($verified['available_usdt'])?(float)$verified['available_usdt']:null,'can_enable'=>!$blockers,'activation_blockers'=>$blockers,'error'=>$control['error']??null,'basis'=>'collateral','exit_policy'=>'EXCHANGE_OCO','source_exchanges'=>['nobitex','binance'],'execution_exchange'=>'nobitex','max_entry_gap_pct'=>EntryPriceGuard::MAX_GAP_PCT,'intents'=>$intents,'sodium_available'=>$sodium];
+  return ['allocation_pct'=>(float)($r['allocation_pct']??5),'leverage'=>(int)($r['leverage']??1),'has_credentials'=>$has,'enabled'=>(bool)($control['enabled']??false),'last_checked'=>(int)($control['last_checked']??0),'scheduler_recent'=>$recent,'connection_verified'=>$connection,'verified_at'=>(int)($verified['checked']??0),'available_margin_usdt'=>isset($verified['available_usdt'])?(float)$verified['available_usdt']:null,'can_enable'=>!$blockers,'activation_blockers'=>$blockers,'error'=>$control['error']??null,'execution_blocked'=>(bool)$executionBlockers,'execution_blocker'=>$executionMessage,'basis'=>'collateral','exit_policy'=>'EXCHANGE_OCO','source_exchanges'=>['nobitex','binance'],'execution_exchange'=>'nobitex','max_entry_gap_pct'=>EntryPriceGuard::MAX_GAP_PCT,'intents'=>$intents,'sodium_available'=>$sodium];
  }
  static function verify(PDO $db,int $user,?NobitexPrivateClient $api=null):array {
   self::migrate($db);$q=$db->prepare('SELECT credentials FROM nobitex_trading_settings WHERE user_id=?');$q->execute([$user]);$cipher=$q->fetchColumn();if(!$cipher)throw new RuntimeException('ابتدا کلیدهای نوبیتکس را ذخیره کنید.');

@@ -26,7 +26,12 @@ with sync_playwright() as pw:
                 elif body['action']=='nobitex_trading_pause':state['enabled']=False
                 elif body['action']=='nobitex_trade_history':
                     for item in state['intents']:
-                        if item['id']==body['id']:item['archived']=body['operation']=='archive'
+                        if item['id']==body['id']:
+                            if body['operation']=='archive' and item['status'] not in ['CLOSED','CANCELLED','SKIPPED','REJECTED']:
+                                item.update(status='ARCHIVE_CLOSING',archived=False)
+                                item['plan']['archive_requested_at']=1
+                                state.update(execution_blocked=True,execution_blocker='بستن معامله برای بایگانی در حال پیگیری است')
+                            else:item['archived']=body['operation']=='archive'
                     if body['operation']=='delete':state['intents']=[t for t in state['intents'] if t['id']!=body['id']]
                 else:raise AssertionError(body['action'])
                 r.fulfill(json={'ok':True,'settings':dict(state)});return
@@ -64,6 +69,20 @@ with sync_playwright() as pw:
     page.once('dialog',lambda dialog:dialog.accept())
     page.locator('[data-history-action=delete]').first.click()
     page.wait_for_function("document.querySelectorAll('.nt-trade').length===1")
+    assert not errors,errors
+    state['intents']=[dict(id=7,alert_id=1361,symbol='BTCUSDT',status='SUBMITTING',created=1,plan=dict(side='sell',entry_order_id=10))]
+    state.update(execution_blocked=True,execution_blocker='معاملهٔ حل‌نشده مانع ورود است')
+    page.locator('[data-reload]').click()
+    page.wait_for_function("document.querySelector('[data-mode]').textContent.includes('مسدود')")
+    archive=page.locator('[data-history-action=archive]')
+    assert archive.inner_text()=='بستن و بایگانی'
+    archive.click()
+    page.wait_for_function("document.querySelector('.nt-state').textContent.includes('بایگانی')")
+    assert page.locator('[data-history-action=archive]').is_disabled()
+    assert page.locator('.nt-trade').count()==1
+    assert 'بستن موقعیت' in page.locator('[data-trades]').inner_text()
+    assert 'پیگیری' in page.locator('[data-next]').inner_text()
+    assert page.locator('[data-history-action=delete]').is_disabled()
     assert not errors,errors
     page.screenshot(path=str(ROOT/'data/nobitex-trading-panel.png'),full_page=True)
     page.set_viewport_size(dict(width=390,height=844))

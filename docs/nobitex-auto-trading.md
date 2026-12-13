@@ -84,6 +84,15 @@ or submit orders and is removed after setup or expiration. It can install only t
 application-specific trading cron while preserving existing crontab entries.
 
 Every intent reserves `(user, symbol)` until exchange-confirmed close/cancellation.
+Choosing **Close and archive** requests cancellation of that trade's entry and exit
+orders and a position-scoped market close of any remaining liability. The scheduler
+keeps it visible while closing, then archives it and releases its reservation after
+exchange confirmation. Interrupted writes are reconciled by saved order IDs and
+client order IDs before any further close. An ambiguous market close is never
+blindly repeated. Restoring an archived trade only restores its history; it does
+not reopen a position. Previously archived nonterminal trades enter this closing
+workflow automatically. Pending settlement and execution blockers are displayed
+even when the scheduler heartbeat is healthy.
 The exchange is checked for any active position or open order in the base currency
 before entry. External/manual orders can still race with these exchange reads;
 there is no atomic exchange lock across clients. Avoid another trading bot using

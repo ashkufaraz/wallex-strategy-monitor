@@ -34,11 +34,13 @@ final class NobitexPrivateClient {
    throw new RuntimeException('Nobitex rejected request: '.substr($code,0,80));
   }return $d;
  }
- function positions(string $src):array {
-  $rows=[];for($page=1;$page<=20;$page++){$d=$this->call('GET','/positions/list',['srcCurrency'=>$src,'status'=>'active','page'=>$page,'pageSize'=>50]);if(!isset($d['positions'])||!is_array($d['positions']))throw new RuntimeException('Positions response incomplete');$rows=array_merge($rows,$d['positions']);if(!($d['hasNext']??true))return $rows;}throw new RuntimeException('Position pagination incomplete');
+ function positions(string $src,string $status='active'):array {
+  if(!in_array($status,['active','past'],true))throw new InvalidArgumentException('Invalid position history scope');
+  $rows=[];for($page=1;$page<=20;$page++){$d=$this->call('GET','/positions/list',['srcCurrency'=>$src,'status'=>$status,'page'=>$page,'pageSize'=>50]);if(!isset($d['positions'])||!is_array($d['positions']))throw new RuntimeException('Positions response incomplete');$rows=array_merge($rows,$d['positions']);if(!($d['hasNext']??true))return $rows;}throw new RuntimeException('Position pagination incomplete');
  }
- function orders(string $src):array {
-  $rows=[];for($page=1;$page<=20;$page++){$d=$this->call('GET','/market/orders/list',['srcCurrency'=>$src,'status'=>'open','details'=>2,'page'=>$page,'pageSize'=>50]);if(!isset($d['orders'])||!is_array($d['orders']))throw new RuntimeException('Orders response incomplete');$rows=array_merge($rows,$d['orders']);if(array_key_exists('hasNext',$d)?!$d['hasNext']:count($d['orders'])<50)return $rows;}throw new RuntimeException('Order pagination incomplete');
+ function orders(string $src,string $status='open'):array {
+  if(!in_array($status,['open','all'],true))throw new InvalidArgumentException('Invalid order history scope');
+  $rows=[];for($page=1;$page<=20;$page++){$d=$this->call('GET','/market/orders/list',['srcCurrency'=>$src,'status'=>$status,'details'=>2,'page'=>$page,'pageSize'=>50]);if(!isset($d['orders'])||!is_array($d['orders']))throw new RuntimeException('Orders response incomplete');$rows=array_merge($rows,$d['orders']);if(array_key_exists('hasNext',$d)?!$d['hasNext']:count($d['orders'])<50)return $rows;}throw new RuntimeException('Order pagination incomplete');
  }
  function order(int $id):array {$d=$this->call('POST','/market/orders/status',['id'=>$id]);if(!is_array($d['order']??null))throw new RuntimeException('Order status response incomplete');return $d['order'];}
  function position(int $id):array {$d=$this->call('GET',"/positions/$id/status");if(!is_array($d['position']??null))throw new RuntimeException('Position status response incomplete');return $d['position'];}

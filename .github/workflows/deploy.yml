@@ -23,6 +23,7 @@ jobs:
           php tests/macd.php
           php tests/nobitex-trading.php
           php tests/nobitex-history.php
+          php tests/nobitex-archive.php
           php tests/nobitex-auto-trader.php
           php tests/nobitex-oco.php
           php tests/entry-price-guard.php

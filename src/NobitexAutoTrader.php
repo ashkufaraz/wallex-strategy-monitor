@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/NobitexPrivateClient.php';
+require_once __DIR__.'/NobitexArchive.php';
 
 final class NobitexAutoTrader {
  const TERMINAL=['CLOSED','CANCELLED','SKIPPED','REJECTED'];
@@ -93,6 +94,7 @@ final class NobitexAutoTrader {
   $order=self::newOrder($d);$p['stop_order_id']=(int)$order['id'];$p['protected_amount']=$amount;self::persist($db,$row,$p,'PROTECTED');
  }
  static function advance(PDO $db,array &$row,NobitexPrivateClient $api,int $now):void {
+  $archive=json_decode($row['payload'],true);if(!empty($archive['archive_requested_at'])){NobitexArchive::advance($db,$row,$api,$now);return;}
   $p=json_decode($row['payload'],true);if(in_array($row['status'],['UNKNOWN','SUBMITTING'],true))return;unset($p['error']);
   if($row['status']==='RESERVED'){self::submit($db,$row,$api,$now);return;}
   if($row['status']==='ENTRY_PENDING'){
@@ -152,11 +154,12 @@ final class NobitexAutoTrader {
     $user=(int)$settings['user_id'];if($now-(int)$settings['last_checked']<5)continue;$db->prepare('UPDATE nobitex_trading_control SET last_checked=?,error=NULL WHERE user_id=?')->execute([$now,$user]);
     try{
      $api=$factory?$factory($user):new NobitexPrivateClient(NobitexTrading::open($settings['credentials']),null,microtime(true)+20);
-     $q=$db->prepare("SELECT * FROM nobitex_trade_intents WHERE user_id=? AND status NOT IN ('CLOSED','CANCELLED','SKIPPED','REJECTED') ORDER BY id");$q->execute([$user]);$active=$q->fetchAll(PDO::FETCH_ASSOC);
+     $q=$db->prepare("SELECT t.*,coalesce(p.archived,0) AS archived FROM nobitex_trade_intents t LEFT JOIN nobitex_trade_presentation p ON p.intent_id=t.id WHERE t.user_id=? AND t.status NOT IN ('CLOSED','CANCELLED','SKIPPED','REJECTED') ORDER BY t.id");$q->execute([$user]);$active=$q->fetchAll(PDO::FETCH_ASSOC);
+     foreach($active as &$archivedRow)if($archivedRow['archived'])NobitexArchive::request($db,$archivedRow);unset($archivedRow);
      $delay=max(15,count($active)*10+5);
      foreach($active as &$row){$p=json_decode($row['payload'],true);if($now-($p['polled_at']??0)<$delay)continue;$p['polled_at']=$now;if(!$settings['enabled'])$p['cancel_entry']=true;self::persist($db,$row,$p,$row['status']);self::advance($db,$row,$api,$now);$checked++;}unset($row);
      // Uncertain requests suspend all new entries for this account.
-     $q=$db->prepare("SELECT count(*) FROM nobitex_trade_intents WHERE user_id=? AND status IN ('SUBMITTING','UNKNOWN','PROTECTING','TP_CANCELLING')");$q->execute([$user]);if($q->fetchColumn()||!$settings['enabled'])continue;
+     $q=$db->prepare("SELECT count(*) FROM nobitex_trade_intents WHERE user_id=? AND status IN ('SUBMITTING','UNKNOWN','PROTECTING','TP_CANCELLING','ARCHIVE_CLOSING')");$q->execute([$user]);if($q->fetchColumn()||!$settings['enabled'])continue;
      $q=$db->prepare('SELECT a.* FROM alerts a JOIN alert_owners o ON o.alert_id=a.id WHERE o.user_id=? AND a.id>? AND a.created>=? AND NOT EXISTS(SELECT 1 FROM nobitex_trade_intents t WHERE t.user_id=? AND t.alert_id=a.id) ORDER BY a.id DESC LIMIT 10');$q->execute([$user,$settings['start_alert'],$now-120,$user]);
      foreach($q->fetchAll(PDO::FETCH_ASSOC) as $alert){
       $payload=json_decode($alert['payload'],true);if(!in_array($payload['exchange']??'',['nobitex','binance'],true)||!isset($payload['trade'])||!in_array($payload['type']??'signal',['signal','confirmed'],true)||!is_numeric($payload['event_time']??null)||$payload['event_time']<$now-180||$payload['event_time']>$now+5)continue;
